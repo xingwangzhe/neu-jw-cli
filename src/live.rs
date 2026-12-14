@@ -3,7 +3,6 @@ use clap::{Args, ValueEnum};
 use serde_json::Value;
 use std::{
     error::Error,
-    fs::{self, File},
     io::{Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -320,7 +319,10 @@ fn build(args: &RequestArgs) -> Result<Request, String> {
 
 #[cfg(target_os = "linux")]
 fn read_cookie(path: &Path) -> Result<String, Box<dyn Error>> {
-    use std::os::unix::{fs::MetadataExt, fs::OpenOptionsExt};
+    use std::{
+        fs::{self, File},
+        os::unix::{fs::MetadataExt, fs::OpenOptionsExt},
+    };
     // Reject nonregular files before opening; O_NOFOLLOW|O_NONBLOCK additionally
     // prevents symlink/FIFO races on Linux (portable GUI support is not assumed).
     let before = fs::symlink_metadata(path).map_err(|_| "cannot open private session file")?;
@@ -453,14 +455,30 @@ pub(super) fn success(json: Value) -> Result<Value, Box<dyn Error>> {
     }
 }
 
-fn helper(mode: &str) -> Command {
-    let mut cmd = Command::new("bun");
-    cmd.arg(concat!(env!("CARGO_MANIFEST_DIR"), "/login.mjs"))
-        .arg(mode);
-    cmd
+fn helper(mode: &str) -> Result<Command, Box<dyn Error>> {
+    let exe = std::env::current_exe()?;
+    let beside = exe.parent().ok_or("无法定位程序目录")?.join("runtime");
+    let bundle_script = beside.join("login.mjs");
+    let (runtime, script) = if bundle_script.is_file() {
+        let name = if cfg!(windows) { "node.exe" } else { "node" };
+        let runtime = beside.join(name);
+        if !runtime.is_file() {
+            return Err("发布包缺少 Node.js 运行时，请重新解压完整发布包".into());
+        }
+        (runtime, bundle_script)
+    } else {
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("login.mjs");
+        if !source.is_file() {
+            return Err("未找到登录组件。请保留发布包的 runtime 目录".into());
+        }
+        (PathBuf::from("node"), source)
+    };
+    let mut cmd = Command::new(runtime);
+    cmd.arg(script).arg(mode);
+    Ok(cmd)
 }
 pub fn auth(mode: &str) -> Result<(), Box<dyn Error>> {
-    let status = helper(mode).status()?;
+    let status = helper(mode)?.status()?;
     if !status.success() {
         return Err("登录状态操作未完成".into());
     }
@@ -468,7 +486,7 @@ pub fn auth(mode: &str) -> Result<(), Box<dyn Error>> {
 }
 fn saved(request: &Request) -> Result<Value, Box<dyn Error>> {
     let data = serde_json::json!({"path":request.path,"method":match request.method{Method::Get=>"GET",Method::Post=>"POST"},"params":request.params});
-    let mut child = helper("request")
+    let mut child = helper("request")?
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()?;

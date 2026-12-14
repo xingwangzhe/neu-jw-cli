@@ -33,3 +33,5 @@
 教室课表使用同一模块。学校类型列表返回 `01` / `qxkbcx-jaskb` / `jslb`。列表是 `POST /jwapp/sys/kbapp/modules/qxkbcx/jslb.do`，学期、分页及 `querySetting` 的提交方式与班级列表一致；`*searchMeta=1` 返回教室筛选字段。教室分页结果的校区是 `XXXQDM`，读取明细时作为 `XQDM`，与所选 `CODE`、学期、教学周、课表类型一起提交。教室明细的名称可能附带 `[教室代码]`，校验时允许该后缀。
 
 教师课表类型由权限列表确认是 `02` / `qxkbcx-jskb` / `lslb`。`POST /jwapp/sys/kbapp/modules/qxkbcx/lslb.do` 提交学期、分页及可选 `querySetting`；在相同路径用 `*searchMeta=1` 查看筛选模型。从教师列表取得 `CODE` 后，以该代码、`KBLX=02` 和学期查询 `/jwapp/sys/kbapp/api/qxkbcx/getMyScheduledCampus.do`，再按返回的校区和教学周读取 `getScheduleDetail`。教师列表明确标记未排课、校区列表也为空时，CLI 才返回空周课表。
+
+`calendar` 用 `cxmrxnxq.do` 解析默认学期，再从 `POST /jwapp/sys/kbbpapp/api/schoolCalendar/getTermWeeks.do` 按 `XNXQDM` 读取教学周起止日期及 `curWeek`。公开模式 `calendar --official` 独立访问学校官网 `xl.htm`，动态定位校历正文图片，提取图下注释；两种模式不会相互覆盖日期数据。

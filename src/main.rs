@@ -1,3 +1,5 @@
+mod calendar;
+mod calendar_image;
 mod class_list;
 mod class_week;
 mod home;
@@ -39,6 +41,8 @@ enum Command {
     ClassWeek(class_week::Options),
     /// 按教务网页筛选并分页列出班级，取得代码后再查课表
     ClassList(class_list::ListOptions),
+    /// 查询学校校历、教学周起止日期和当前周
+    Calendar(calendar::Options),
     /// 按教务网页条件筛选并分页列出教室
     RoomList(room::ListOptions),
     /// 查询指定教室周一至周日的排课
@@ -581,6 +585,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Command::TeacherList(args) => teacher::list(args, io::stdout().lock()),
         Command::TeacherWeek(args) => teacher::week(args, io::stdout().lock()),
         Command::RoomWeek(args) => room::week(args, io::stdout().lock()),
+        Command::Calendar(args) => calendar::run(args, io::stdout().lock()),
         Command::ClassList(args) => class_list::run(args, io::stdout().lock()),
         Command::ClassWeek(args) => class_week::run(args, io::stdout().lock()),
         Command::Show { query, input } => live::show(

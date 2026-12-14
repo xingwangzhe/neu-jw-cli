@@ -6,27 +6,39 @@
   - [x] 班级课表：可按需筛选班级列表，选中班级后查看指定周的课表。
   - [x] 教室课表：支持分页筛选教室和按周查看排课。
   - [x] 教师课表：支持分页筛选教师和按周查看排课。
+- [x] 校历查询：查教学周，也可直接识别东北大学官网公开图片校历。
 - [x] 我的课表：查询当前账号的个人课表。
 - [x] 我的成绩：按学期查询个人成绩。
 - [x] 培养方案：查看方案列表、课组要求和课程。
 
-## 0.5 先登录，再从终端直接查
+## 下载安装
 
-本机使用 Linux、Rust、Bun、playwright-core 和系统 Google Chrome。Chrome 仅用于首次登录和过期后重登。发布版通过构建时项目路径调用 login.mjs，请在移动仓库后重新构建。
+GitHub Actions 的「Portable CLI binaries」构建六种归档：Linux 和 Windows 的 x64、ARM64，及 macOS Intel、Apple Silicon。下载对应归档，保留同目录的 `models/` 和 `runtime/`，解压即可运行。归档包含中文 OCR 模型、Node.js 和 Playwright；不要求安装 Rust、Node.js、FFmpeg 或 Tesseract。
 
 ```bash
-bun install --frozen-lockfile
-cargo build --release --locked
-mkdir -p bin
-install -m 755 target/release/neu-jw bin/neu-jw
-./bin/neu-jw login
-./bin/neu-jw status
+./neu-jw calendar --official
+./neu-jw login
+./neu-jw status
 ```
+
+Windows PowerShell 用 `.\neu-jw.exe`。仅 `login` 或重新登录需要已安装的 Google Chrome 和图形桌面；官网图片模式不需要登录或浏览器。Linux 发行包以 Ubuntu 24.04 为构建环境。
+
+从源码开发（Python 3.11+ 用于下载校验模型、组装发行包）：
+
+```bash
+npm ci --ignore-scripts
+python3 scripts/dist.py models
+cargo test --locked
+cargo build --release --locked
+./target/release/neu-jw calendar --official
+```
+
+用 `python3 scripts/dist.py package --platform linux-x64` 组装本机对应的包。输出在 `dist/`，带 SHA-256 文件；打包前会校验模型，打包时从独立目录测试本地中文 OCR 和无会话的登录助手。
 
 1. 在 login 创建的独立窗口中手动登录学校，等待终端返回。普通 Chrome 标签页的现有登录态不会自动传入。CLI 不接收密码，不需要扩展或调试端口。
 2. 登录时先检查门户，再用独立 HTTPS 客户端验证培养方案列表。通过后仅保留教务主机的会话，关闭专用窗口。status 也会查询该列表，不打印内容。若账号没有该模块权限，验证可能失败。
-3. 默认查询复用本地状态，过期后重新运行 login。状态文件位于 $XDG_STATE_HOME/neu-jw/login.json，默认 ~/.local/state/neu-jw/login.json。明文保存，目录 0700、文件 0600，请勿分享。logout 仅删除这份本地文件。
-4. 显式 --session-file 仍接受用户指定的私有文件，格式见下文。离线查询不依赖登录。
+3. 默认查询复用本地状态，过期后重新运行 login。Linux/macOS 默认使用 `~/.local/state/neu-jw/login.json`（目录 0700、文件 0600）；Windows 默认使用 `%LOCALAPPDATA%\neu-jw\login.dpapi`，通过系统 DPAPI 按用户加密。三者都可用 `XDG_STATE_HOME` 指定目录。不要分享登录状态；`logout` 只移除本地状态。
+4. Linux 上的显式 `--session-file` 仍接受用户指定的私有文件，格式见下文。离线查询不依赖登录。
 
 ```bash
 jw=./target/release/neu-jw
@@ -217,3 +229,17 @@ neu-jw request class-detail --class-code OFFICIAL_CODE --kind-code OFFICIAL_TYPE
 | 关键字 | `--keyword 吴刚` | 教工号或教师名包含 |
 
 下拉项使用教务代码，多值用逗号分隔。列表先由校方筛选再分页。`teacher-week` 默认合并该教师所有官方排课校区，可用 `--campus` 只看一个校区。默认输出北京时间本周周一至周日，可用 `--date` 选周、`--weekday` 或 `--period` 缩小输出范围。
+
+### 校历：教学周与官网图片
+
+```bash
+./bin/neu-jw calendar
+./bin/neu-jw calendar --today
+./bin/neu-jw calendar --date 2026-12-20
+./bin/neu-jw calendar --term 2026-2027-2 --week 1 --format json
+./bin/neu-jw calendar --official --format json
+```
+
+- 默认通过教务系统查询当前学期校历，返回教学周起止日期，并标出校方确认的当前教学周。日期和周次可以任选其一，用其他学期的日期时请加 `--term`。起止日均含当天，按学校周界显示，不换算成周一开周的自然周。
+- `--official` 直接从[东北大学官网校历](https://www.neu.edu.cn/xl.htm)定位当年图片，不需要登录。Rust 内部裁出图下注释，再运行随包分发的 PP-OCRv6 中文识别模型。输出图中可解析的学期和寒暑假起止日期、OCR 原文和原图链接。图下注释用于提取寒暑假区间，日期格颜色另行读取。只把寒暑假标为校历安排；普通周末、普通工作日和图上红字工作日分开，红字不等于已确认放假或调休。试用 `calendar --official --date 2026-10-01` 查看单日分类。网格布局校验失败时不猜测日期颜色；逐日农历不提取。
+- 已保存的图片可用 `calendar --official --image FILE` 离线识别。输出会标记为本地图片，不会把它当作最新官网校历。

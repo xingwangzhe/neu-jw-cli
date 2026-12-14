@@ -13,3 +13,6 @@ cookies.txt
 *.private.*
 
 /node_modules/
+
+/models/
+/dist/

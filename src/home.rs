@@ -41,7 +41,7 @@ fn describe(q: super::live::Query) -> Endpoint {
     };
     let params: &[&str] = match q {
         Term => &["CSDM", "ZCSDM", "SFSY"],
-        TermWeeks | PersonalCampuses => &["XNXQDM"],
+        TermWeeks | PersonalCampuses | MyExams => &["XNXQDM"],
         PersonalSections => &["XNXQDM", "XQDM"],
         PersonalTimetable => &["XNXQDM", "XQDM", "ZC (weekly)"],
         Courses | Exams | Scores => &["termCode"],
@@ -64,7 +64,7 @@ fn describe(q: super::live::Query) -> Endpoint {
         PersonalCampuses | PersonalSections | PersonalTimetable | Grades | Plans | Plan
         | PlanGroups | PlanCourses => "browser-observed; independent CLI unverified",
         ClassDetail => "frontend-static; class response not verified",
-        BellTimes => "browser-observed; live CLI verified",
+        BellTimes | MyExams => "browser-observed; live CLI verified",
         _ => "frontend-static",
     };
     let adapter = match q {
@@ -74,6 +74,7 @@ fn describe(q: super::live::Query) -> Endpoint {
         Grades | Plans | Plan | PlanGroups | PlanCourses => "show",
         ClassDetail => "timetable --class (normalized export only)",
         BellTimes => "bell-times (normalized listing)",
+        MyExams => "exams (normalized listing)",
         _ => "request (JSON)",
     };
     Endpoint {

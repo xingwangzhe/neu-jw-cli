@@ -9,6 +9,7 @@
 | **作息时间**：各校区每一节的上、下课时间 | `bell-times` |
 | **全校课表**：先找班级、教室或教师，再看一周排课 | `class-list` / `class-week`、`room-list` / `room-week`、`teacher-list` / `teacher-week` |
 | **校历**：当前教学周、指定日期所在周、官网图上的寒暑假 | `calendar`、`calendar --official` |
+| **我的考试**：分学期看考试时间、考场、座位和说明 | `exams` |
 | **个人课表、成绩和培养方案** | `request personal-timetable`、`request grades`、`request plans` |
 | **离线读取和转换**：读取已有 JSON，或生成规范化课表 | `show`、`inspect`、`normalize`、`timetable` |
 
@@ -31,6 +32,9 @@
 ./neu-jw room-list --name-contains 双馨苑
 ./neu-jw teacher-list --name-contains 吴刚
 
+./neu-jw exams
+./neu-jw exams --term 2025-2026-2 --format json
+
 ./neu-jw calendar --today
 ./neu-jw calendar --official
 ```
@@ -38,6 +42,7 @@
 - **作息默认在线优先。** 有本地登录态时，最多等 3 秒读取教务首页；没登录（包括校外未登录）、会话过期、接口失败或超时，直接显示 CLI 内置的 2026-12-14 快照。输出会标明来源。用 `--offline` 跳过网络，用 `--live-only` 只接受实时结果。
 - **作息和课表是两回事。** `bell-times` 回答某校区某节几点上下课。比如南湖和浑南的第一节分别是 08:00、08:30。查某天实际上什么课、有没有临时调课，用对应的课表命令。
 - **列表条件全可省略，结果分页。** 从列表选中记录后，把其 `code` 传给对应的 `*-week --code`，能消除重名歧义。周课表默认从北京时间本周一显示到周日。
+- **我的考试默认查当前学期。** 用 `--term 2025-2026-2` 查历史学期。已安排和未安排分别显示，考场、座位和考试说明只在教务返回时出现。
 - **两种校历各有用途。** 普通 `calendar` 用教务数据查教学周；`--official` 从[学校官网图片](https://www.neu.edu.cn/xl.htm)识别寒暑假和红字日期。红字工作日是校历标记，具体放假和调休以学校后续通知为准。
 
 筛选字段、日期规则、非默认学期、低层查询和离线示例见 [完整命令参考](docs/commands.md)。

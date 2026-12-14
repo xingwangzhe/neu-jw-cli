@@ -101,7 +101,7 @@ neu-jw exams --term 2025-2026-2 --format json
 
 ## 登录与状态文件
 
-1. 在 login 创建的独立窗口中手动登录学校，等待终端返回。普通 Chrome 标签页的现有登录态不会自动传入。CLI 不接收密码，不需要扩展或调试端口。
+1. 执行 `neu-jw login`，在系统默认浏览器的独立会话中手动登录学校。日常浏览器的登录态不会传入，CLI 不接收密码。用 `neu-jw login --browser-info` 查看所选浏览器，或用 `--browser-path` 指定可执行文件的绝对路径。驱动和平台要求见[安装说明](install.md#默认浏览器和平台)。
 2. 登录时先检查门户，再用独立 HTTPS 客户端验证培养方案列表。通过后仅保留教务主机的会话，关闭专用窗口。status 也会查询该列表，不打印内容。若账号没有该模块权限，验证可能失败。
 3. 默认查询复用本地状态，过期后重新运行 login。Linux 默认使用 `~/.local/state/neu-jw/login.json`，macOS 默认使用 `~/Library/Application Support/neu-jw/login.json`（已有的旧目录会继续使用）。两者的目录权限为 0700、文件为 0600。Windows 默认使用 `%LOCALAPPDATA%\neu-jw\login.dpapi`，通过系统 DPAPI 按用户加密。三者都可用绝对路径 `XDG_STATE_HOME` 指定状态根目录。不要分享登录状态；`logout` 只移除本地状态。
 4. Linux 上的显式 `--session-file` 仍接受用户指定的私有文件，格式见下文。离线查询不依赖登录。

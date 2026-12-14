@@ -49,7 +49,7 @@ enum Command {
         #[arg(value_enum)]
         shell: Shell,
     },
-    /// Import the school session from the default browser using the companion extension.
+    /// Sign in to NEU in a dedicated window of the default browser.
     Login {
         /// Print the chosen browser as JSON without opening a window or accessing login state.
         #[arg(long)]

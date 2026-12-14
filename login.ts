@@ -1,10 +1,10 @@
 // This app owns its isolated sign-in context. Never attach to the user's browser.
 import { mkdir, lstat, rename, unlink, readFile, writeFile, open, access, stat, mkdtemp, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join, isAbsolute, basename, delimiter } from "node:path";
+import { join, isAbsolute, basename, delimiter, dirname } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { createServer } from "node:http";
+import { fileURLToPath } from "node:url";
+import { createHash, randomUUID } from "node:crypto";
 import { constants as fsConstants } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -16,7 +16,7 @@ const root = process.env.XDG_STATE_HOME || (windows
 const dir = join(root, "neu-jw");
 const file = join(dir, windows ? "login.dpapi" : "login.json");
 const site = "https://jwxt.neu.edu.cn";
-const portal = site + "/jwapp/sys/homeapp/home/index.html";
+const portal = site + "/jwapp/sys/homeapp/home/index.html?av=&contextPath=/jwapp#/";
 const probe = {path:"/jwapp/sys/pyfagl/modules/pyfacxcd/pyfacdxxcx.do", method:"POST",
   params:[["querySetting","[]"],["pageSize","10"],["pageNumber","1"]]};
 const fail = message => {throw new UserError(message)};
@@ -361,7 +361,7 @@ function browserType(executable,desktopId="") {
   const id=desktopId.toLowerCase();
   if (/^(firefox(?:-bin|-esr|[ -]developer[ -]edition)?|librewolf|waterfox|zen(?:-bin)?)$/u.test(app)||/^firefox(?:_firefox)?\.desktop$/u.test(id))return "firefox";
   if (app==="safari"||app==="safari technology preview")return "safari";
-  if (/^(google[ -]chrome(?:[ -](?:stable|beta|unstable|canary|dev))?|chrome(?: for testing)?|chromium(?:-browser)?|msedge|microsoft edge(?: beta| dev| canary)?|microsoft-edge(?:-stable|-beta|-dev)?|brave(?: browser|-browser|-browser-stable)?|vivaldi(?:-stable|-snapshot)?|opera|arc)$/u.test(app))return "chromium";
+  if (/^(google[ -]chrome(?:[ -](?:stable|beta|unstable|canary|dev))?|chrome(?: for testing)?|chromium(?:-browser)?|msedge|microsoft edge(?: beta| dev| canary)?|microsoft-edge(?:-stable|-beta|-dev)?|brave(?: browser|-browser|-browser-stable)?|vivaldi(?:-stable|-snapshot)?|opera(?: gx|-gx)?|yandex(?:[ _-]browser(?:-stable|-beta)?)?|arc)$/u.test(app))return "chromium";
   return null;
 }
 
@@ -438,82 +438,45 @@ async function verifyAndSave(cookies) {
   await query(state,probe);
   const bytes=Buffer.from(JSON.stringify(state));
   await atomicFile(dir,basename(file),windows?dpapi(bytes,true):bytes);
-  console.log("已验证并保存默认浏览器当前的教务登录态。");
+  console.log("已验证并保存专用窗口的教务登录态。");
 }
 
-const messagePage=`<!doctype html><html lang="zh-CN"><meta charset="utf-8">
-<title>同步 NEU 教务登录</title><h1>同步 NEU 教务登录</h1>
-<p>打开本浏览器的「NEU 教务登录同步」扩展，点击「同步当前教务会话」。</p>
-<p>如果还没登录，在 <a href="${portal}" target="_blank" rel="noopener noreferrer">学校教务系统</a> 登录后，再回到本页。</p>
-<p>窗口只在本机打开，不会读取密码或其他网站的 Cookie。</p></html>`;
-const extensionOrigin=/^(?:chrome-extension:\/\/[a-p]{32}|moz-extension:\/\/[0-9a-f-]{36})$/u;
-async function serveSessionImport(save,opened){
-  const secret=randomBytes(32);
-  let timer;
-  let importing=false;
-  let finished=false;
-  let port;
-  await new Promise((resolve,reject)=>{
-    const finish=err=>{
-      if(finished)return;
-      finished=true;
-      clearTimeout(timer);
-      server.close();
-      if(err)reject(err);else resolve();
-    };
-    const server=createServer(async (req,res)=>{
-      const respond=(status,body="",headers={})=>{
-        res.writeHead(status,{"Cache-Control":"no-store","Referrer-Policy":"no-referrer",
-          "X-Content-Type-Options":"nosniff",...headers});
-        res.end(body);
-      };
-      if(req.headers.host!==`127.0.0.1:${port}`)return respond(404);
-      if(req.method==="GET"&&req.url==="/")
-        return respond(200,messagePage,{"Content-Type":"text/html; charset=utf-8",
-          "Content-Security-Policy":"default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"});
-      const origin=req.headers.origin;
-      if(req.url!=="/session"||typeof origin!=="string"||!extensionOrigin.test(origin))return respond(404);
-      const cors={"Access-Control-Allow-Origin":origin,"Vary":"Origin"};
-      if(req.method==="OPTIONS")return respond(204,"",{...cors,"Access-Control-Allow-Methods":"POST",
-        "Access-Control-Allow-Headers":"authorization,content-type"});
-      const token=/^Bearer ([a-f0-9]{64})$/u.exec(req.headers.authorization||"")?.[1];
-      if(req.method!=="POST"||!token||!timingSafeEqual(Buffer.from(token,"hex"),secret))
-        return respond(403,"同步授权无效",cors);
-      if(finished||importing)return respond(409,"正在验证会话",cors);
-      importing=true;
-      try{
-        const data=JSON.parse(await boundedBytes(req,65536,"同步会话超出大小限制"));
-        await save(sanitizeCookies(data.cookies));
-        respond(200,"教务登录态已同步",cors);
-        finish();
-      }catch(e){
-        respond(400,e instanceof UserError?e.message:"同步失败；请检查浏览器登录状态",cors);
-      }finally{importing=false;}
-    });
-    server.requestTimeout=30000;
-    server.headersTimeout=10000;
-    server.keepAliveTimeout=1000;
-    server.once("error",finish);
-    server.listen(0,"127.0.0.1",()=>{
-      port=server.address().port;
-      const url=`http://127.0.0.1:${port}/#neu-jw=${secret.toString("hex")}`;
-      timer=setTimeout(()=>finish(new UserError("等待浏览器同步超时")),180000);
-      Promise.resolve().then(()=>opened(url)).catch(finish);
-    });
+async function macosWebKitSession(){
+  const dir=dirname(fileURLToPath(import.meta.url));
+  const suffix=["neu-jw-webkit.app","Contents","MacOS","neu-jw-webkit"];
+  const path=await resolveExecutable(join(dir,...suffix))||
+    await resolveExecutable(join(dir,"target","webkit",...suffix));
+  if(!path)fail("macOS 原生 WebKit 登录组件未找到；请完整解压发布包，或显式选择另一款浏览器");
+  const child=spawn(path,[],{stdio:["ignore","pipe","ignore"],signal:AbortSignal.timeout(310000)});
+  const status=new Promise((resolve,reject)=>{
+    child.once("error",reject);
+    child.once("exit",resolve);
   });
+  try{
+    const [code,data]=await Promise.all([
+      status,boundedBytes(child.stdout,65536,"WebKit 登录响应超过限制")
+    ]);
+    if(code!==0)fail("WebKit 登录窗口已关闭或等待超时");
+    return JSON.parse(data);
+  } finally {
+    if(child.exitCode===null&&child.signalCode===null)child.kill();
+  }
 }
 
 async function signIn(browser){
-  if(browser.family==="safari")fail("Safari 当前不能读取已有会话；请用 --browser-path 指定已安装同步扩展的浏览器");
-  await serveSessionImport(verifyAndSave,url=>new Promise((resolve,reject)=>{
-    const child=spawn(browser.path,[url],{stdio:"ignore",windowsHide:false});
-    child.once("error",()=>reject(new UserError("无法打开默认浏览器")));
-    child.once("spawn",()=>{
-      child.unref();
-      console.error("在默认浏览器的同步页点击「NEU 教务登录同步」扩展。");
-      resolve();
-    });
-  }));
+  console.error("请在专用窗口自行完成学校登录。不会读取日常浏览器的会话。");
+  if(browser.family==="safari")return verifyAndSave(await macosWebKitSession());
+  const {chromiumSession,firefoxSession}=await import("./browser-auth.ts");
+  let cookies;
+  try{
+    cookies=browser.family==="chromium"
+      ? await chromiumSession(browser.path,portal,site,[site+"/",site+"/jwapp/",portal,site+probe.path])
+      : await firefoxSession(browser.path,portal,site,{profileBase:dir});
+  }catch(e){
+    fail(e.message==="登录窗口已关闭或等待超时"?e.message:
+      "无法完成浏览器专用登录；请检查浏览器版本、桌面会话或换一款已安装的浏览器");
+  }
+  await verifyAndSave(cookies);
 }
 
 async function transportSelfTest(){
@@ -523,32 +486,6 @@ async function transportSelfTest(){
     {...baseCookie,domain:"neu.edu.cn"},
     {...baseCookie,domain:"example.org"},
   ];
-  let saved=0;
-  let assertion;
-  let done;
-  const clientDone=new Promise(resolve=>{done=resolve;});
-  const served=serveSessionImport(async result=>{
-    if(result.length!==1||result[0].value!=="fixture")fail("同步数据超出教务域");
-    saved++;
-  },async raw=>{
-    const url=new URL(raw);
-    const token=url.hash.slice("#neu-jw=".length);
-    url.pathname="/session";
-    url.hash="";
-    const body=JSON.stringify({cookies});
-    const goodOrigin="chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-    const req=(origin,t)=>fetch(url,{method:"POST",headers:{
-      Origin:origin,Authorization:"Bearer "+t,"Content-Type":"application/json"
-    },body});
-    const invalidOrigin=await req("https://example.org",token);
-    const invalidToken=await req(goodOrigin,"0".repeat(64));
-    const accepted=await req(goodOrigin,token);
-    assertion=invalidOrigin.status===404&&invalidToken.status===403&&accepted.status===200;
-    await Promise.all([invalidOrigin,invalidToken,accepted].map(r=>r.text()));
-    done();
-  });
-  await Promise.all([served,clientDone]);
-  if(saved!==1||!assertion)fail("登录同步安全检查失败");
   const state={cookies:sanitizeCookies(cookies)};
   const spec={path:"/jwapp/sys/demo/list.do",method:"POST",params:[["A","例 &"]]};
   const body=await queryBytes(state,spec,async (url,init)=>{
@@ -585,6 +522,7 @@ async function browserSelfTest(){
     ||executableFromCommand(String.raw`"C:\Program Files\Mozilla Firefox\firefox.exe" -osint -url "%1"`,true)!==String.raw`C:\Program Files\Mozilla Firefox\firefox.exe`
     ||browserType("firefox.exe")!=="firefox"||browserType("Safari")!=="safari"
     ||browserType("google-chrome-stable")!=="chromium"||browserType("Google Chrome")!=="chromium"
+    ||browserType("Yandex Browser")!=="chromium"||browserType("Opera GX")!=="chromium"
     ||browserType("Safari Technology Preview")!=="safari"||browserType("unknown")!==null)
       fail("默认浏览器解析自检失败");
   const root=await mkdtemp(join(tmpdir(),"neu-jw-browser-test-"));
@@ -615,6 +553,14 @@ async function main(){
     return;
   }
   const browserOverride=process.argv[3];
+  if(mode==="browser-smoke-test"){
+    const browser=await selectedBrowser(browserOverride);
+    const {browserProtocolSmoke}=await import("./browser-auth.ts");
+    if(browser.family==="safari") fail("此浏览器不支持自动自检");
+    await browserProtocolSmoke(browser.path,browser.family);
+    console.log("浏览器专用窗口协议自检通过。");
+    return;
+  }
   if(mode==="browser-info"){
     console.log(JSON.stringify(await selectedBrowser(browserOverride)));
     return;

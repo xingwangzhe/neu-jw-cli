@@ -38,7 +38,7 @@ impl Layout {
 
     fn login(&self) -> Result<(PathBuf, PathBuf), Box<dyn Error>> {
         let runtime = self.bin_dir.join("runtime");
-        let script = runtime.join("login.mjs");
+        let script = runtime.join("login.js");
         let node = runtime.join(if cfg!(windows) { "node.exe" } else { "node" });
         if node.is_file() && script.is_file() {
             return Ok((node, script));
@@ -46,7 +46,7 @@ impl Layout {
         if let Some(path) = self
             .development
             .as_ref()
-            .map(|p| p.join("login.mjs"))
+            .map(|p| p.join("login.ts"))
             .filter(|p| p.is_file())
         {
             return Ok((PathBuf::from("node"), path));
@@ -128,7 +128,7 @@ mod tests {
         let source = temp.path().join("开发 源码");
         fs::create_dir(&shipped).unwrap();
         fs::create_dir_all(source.join("models")).unwrap();
-        fs::write(source.join("login.mjs"), "").unwrap();
+        fs::write(source.join("login.ts"), "").unwrap();
         for name in ["det.rten", "rec.rten", "dict.txt"] {
             fs::write(source.join("models").join(name), "").unwrap();
         }
@@ -139,7 +139,7 @@ mod tests {
         });
         let source_layout = Layout::at(&exe, &source).unwrap();
         assert!(source_layout.models().unwrap().ends_with("models"));
-        assert!(source_layout.login().unwrap().1.ends_with("login.mjs"));
+        assert!(source_layout.login().unwrap().1.ends_with("login.ts"));
 
         fs::write(shipped.join(BUNDLE_MARKER), "").unwrap();
         let incomplete = Layout::at(&exe, &source).unwrap();
@@ -147,7 +147,7 @@ mod tests {
         assert!(incomplete.login().is_err());
 
         fs::create_dir(shipped.join("runtime")).unwrap();
-        fs::write(shipped.join("runtime").join("login.mjs"), "").unwrap();
+        fs::write(shipped.join("runtime").join("login.js"), "").unwrap();
         fs::write(
             shipped
                 .join("runtime")

@@ -1,5 +1,7 @@
 # neu-jw：东北大学本科教务 CLI
 
+[![GitHub Release](https://img.shields.io/github/v/release/xingwangzhe/neu-jw-cli?display_name=tag)](https://github.com/xingwangzhe/neu-jw-cli/releases/latest)
+
 在终端查东北大学本科教务。提供 Linux 和 Windows 的 x64、ARM64 发布包，以及 macOS 的 Apple Silicon（ARM64）发布包。可供个人使用，也可接入 AI Agent。
 
 ## 复制给 AI Agent

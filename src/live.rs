@@ -35,13 +35,13 @@ pub enum Query {
     MyExams,
     /// Signed-in student score summary. Requires --term.
     Scores,
-    /// Personal grades for a term.
+    /// Personal grades for a term. Requires --term.
     Grades,
     /// List study plans.
     Plans,
-    /// Read the selected study plan.
+    /// Read the selected study plan. Requires --plan-code.
     Plan,
-    /// Read the selected plan’s course-group requirements.
+    /// Read the selected plan’s course-group requirements. Requires --plan-code.
     PlanGroups,
     /// List courses in the selected plan.
     PlanCourses,
@@ -71,7 +71,7 @@ pub struct RequestArgs {
     #[arg(long, value_name = "PRIVATE_FILE", value_hint=clap::ValueHint::FilePath)]
     session_file: Option<PathBuf>,
     /// Study plan identifier (PYFADM) returned by request plans.
-    #[arg(long)]
+    #[arg(long, value_name = "PLAN_CODE")]
     plan_code: Option<String>,
     /// Page number for plans; defaults to 1.
     #[arg(long,value_parser=clap::value_parser!(u32).range(1..))]
@@ -228,56 +228,127 @@ impl Query {
         )
     }
 }
+impl Query {
+    fn requires(self, name: &str) -> bool {
+        use Query::*;
+        match name {
+            "term" => matches!(
+                self,
+                TermWeeks
+                    | PersonalCampuses
+                    | PersonalSections
+                    | PersonalTimetable
+                    | ClassDetail
+                    | Courses
+                    | Exams
+                    | MyExams
+                    | Grades
+                    | Scores
+            ),
+            "campus" => matches!(self, PersonalSections | PersonalTimetable | ClassDetail),
+            "date" => matches!(self, CalendarWeek | CalendarMonth | CalendarDay),
+            "role" => matches!(self, CalendarMonth | CalendarDay | Menus),
+            "plan-code" => matches!(self, Plan | PlanGroups | PlanCourses),
+            "class-code" | "kind-code" => self == ClassDetail,
+            _ => false,
+        }
+    }
+
+    fn accepts(self, name: &str) -> bool {
+        self.requires(name)
+            || match name {
+                "session-file" => true,
+                "page" => self == Self::Plans,
+                "table" => columns(self).is_some(),
+                "week" => matches!(self, Self::PersonalTimetable | Self::ClassDetail),
+                _ => false,
+            }
+    }
+}
+
+/// Handle query-specific help without changing the established request syntax.
+pub(super) fn query_help(
+    args: &[std::ffi::OsString],
+    mut out: impl Write,
+) -> std::io::Result<bool> {
+    let [_, request, name, help] = args else {
+        return Ok(false);
+    };
+    if request != "request" || !(help == "--help" || help == "-h") {
+        return Ok(false);
+    }
+    let Some(query) = name
+        .to_str()
+        .and_then(|name| Query::from_str(name, false).ok())
+    else {
+        return Ok(false);
+    };
+    let cli = <super::Args as clap::CommandFactory>::command();
+    let req = cli.find_subcommand("request").expect("request command");
+    let flags = || {
+        req.get_arguments().filter_map(|arg| {
+            let name = arg.get_long()?;
+            query.accepts(name).then_some((name, arg))
+        })
+    };
+    let value_name = |arg: &clap::Arg| {
+        arg.get_value_names()
+            .and_then(|names| names.first())
+            .map_or("", |v| v.as_str())
+            .to_owned()
+    };
+    let meta = query.to_possible_value().expect("visible query");
+    let (path, method) = query.endpoint();
+    writeln!(out, "{}", meta.get_help().expect("documented query"))?;
+    writeln!(out, "\nEndpoint: {method} {path}\n")?;
+    write!(out, "Usage: neu-jw request {} [OPTIONS]", meta.get_name())?;
+    for (name, arg) in flags().filter(|(name, _)| query.requires(name)) {
+        write!(out, " --{name} <{}>", value_name(arg))?;
+    }
+    writeln!(out, "\n\nOptions:")?;
+    for (name, arg) in flags() {
+        let value = value_name(arg);
+        let marker = if query.requires(name) {
+            " (required)"
+        } else {
+            ""
+        };
+        if !arg.get_action().takes_values() {
+            writeln!(out, "  --{name}{marker}")?;
+        } else {
+            let placeholder = if value.is_empty() { "VALUE" } else { &value };
+            writeln!(out, "  --{name} <{placeholder}>{marker}")?;
+        }
+        if let Some(help) = arg.get_long_help().or_else(|| arg.get_help()) {
+            writeln!(out, "      {help}")?;
+        }
+    }
+    writeln!(
+        out,
+        "  -h, --help\n      Print this query's help without connecting to NEU."
+    )?;
+    Ok(true)
+}
+
 fn build(args: &RequestArgs) -> Result<Request, String> {
     use Query::*;
-    let has_term = matches!(
-        args.query,
-        TermWeeks
-            | PersonalCampuses
-            | PersonalSections
-            | PersonalTimetable
-            | ClassDetail
-            | Courses
-            | Exams
-            | MyExams
-            | Grades
-            | Scores
-    );
-    let has_campus = matches!(
-        args.query,
-        PersonalSections | PersonalTimetable | ClassDetail
-    );
-    let has_date = matches!(args.query, CalendarWeek | CalendarMonth | CalendarDay);
-    let has_role = matches!(args.query, CalendarMonth | CalendarDay | Menus);
-    for (present, allowed, name) in [
-        (
-            args.plan_code.is_some(),
-            matches!(args.query, Plan | PlanGroups | PlanCourses),
-            "plan-code",
-        ),
-        (args.page.is_some(), args.query == Plans, "page"),
-        (args.table, columns(args.query).is_some(), "table"),
-        (args.term.is_some(), has_term, "term"),
-        (args.campus.is_some(), has_campus, "campus"),
-        (
-            args.week.is_some(),
-            matches!(args.query, PersonalTimetable | ClassDetail),
-            "week",
-        ),
-        (args.date.is_some(), has_date, "date"),
-        (args.role.is_some(), has_role, "role"),
-        (
-            args.class_code.is_some(),
-            args.query == ClassDetail,
-            "class-code",
-        ),
-        (
-            args.kind_code.is_some(),
-            args.query == ClassDetail,
-            "kind-code",
-        ),
+    let has_term = args.query.requires("term");
+    let has_campus = args.query.requires("campus");
+    let has_date = args.query.requires("date");
+    let has_role = args.query.requires("role");
+    for (present, name) in [
+        (args.plan_code.is_some(), "plan-code"),
+        (args.page.is_some(), "page"),
+        (args.table, "table"),
+        (args.term.is_some(), "term"),
+        (args.campus.is_some(), "campus"),
+        (args.week.is_some(), "week"),
+        (args.date.is_some(), "date"),
+        (args.role.is_some(), "role"),
+        (args.class_code.is_some(), "class-code"),
+        (args.kind_code.is_some(), "kind-code"),
     ] {
-        if present && !allowed {
+        if present && !args.query.accepts(name) {
             return Err(format!("--{name} does not apply to this query"));
         }
     }

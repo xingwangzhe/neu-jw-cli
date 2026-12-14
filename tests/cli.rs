@@ -578,12 +578,11 @@ fn bell_times_uses_a_fast_live_response_and_falls_back_on_timeout() {
         time::{Duration, Instant},
     };
     let dir = tempfile::tempdir().unwrap();
-    let exe = dir.path().join("neu-jw");
-    fs::copy(env!("CARGO_BIN_EXE_neu-jw"), &exe).unwrap();
-    let runtime = dir.path().join("runtime");
-    fs::create_dir(&runtime).unwrap();
-    fs::write(runtime.join("login.mjs"), "").unwrap();
-    let node = runtime.join("node");
+    let node = dir.path().join("node");
+    let path = std::env::join_paths(std::iter::once(dir.path().to_path_buf()).chain(
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()),
+    ))
+    .unwrap();
     // Stand-in for the bundled runtime, not a live network call.
     fs::write(&node, r#"#!/bin/sh
 if [ "$NEU_TEST_SLOW" = "1" ]; then exec sleep 12; fi
@@ -595,7 +594,8 @@ printf '%s' '{"code":"0","datas":[{"campusName":"浑南校区","sectionName":"�
     fs::write(state.join("neu-jw/login.json"), "{}").unwrap();
 
     let invoke = |slow: &str| {
-        Command::new(&exe)
+        Command::new(env!("CARGO_BIN_EXE_neu-jw"))
+            .env("PATH", &path)
             .env("XDG_STATE_HOME", &state)
             .env("NEU_TEST_SLOW", slow)
             .args(["bell-times", "--format", "json"])
@@ -634,4 +634,30 @@ fn my_exams_is_a_distinct_read_only_query_with_a_term_filter() {
     assert_eq!(homepage["method"], "GET");
     assert!(!run(&["request", "my-exams"]).status.success());
     assert!(!run(&["exams", "--term", "malformed"]).status.success());
+}
+
+#[test]
+fn every_request_has_its_own_english_help_and_only_applicable_options() {
+    let catalog = json(&run(&["catalog", "--format", "json"]));
+    for row in catalog["endpoints"].as_array().unwrap() {
+        let query = row["query"].as_str().unwrap();
+        let out = run(&["request", query, "--help"]);
+        assert!(out.status.success(), "{query}");
+        let help = String::from_utf8(out.stdout).unwrap();
+        assert!(help.contains(&format!("Usage: neu-jw request {query} ")));
+        assert!(help.contains(row["path"].as_str().unwrap()));
+        assert!(!help.contains("Possible values:"));
+        assert!(!help.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)));
+    }
+
+    let help = |query| String::from_utf8(run(&["request", query, "-h"]).stdout).unwrap();
+    let exam = help("my-exams");
+    assert!(exam.contains("--term <YYYY-YYYY-N> (required)"));
+    assert!(!exam.contains("--campus") && !exam.contains("--table"));
+    let bell = help("bell-times");
+    assert!(!bell.contains("--term"));
+    let plan = help("plans");
+    assert!(plan.contains("--page") && plan.contains("defaults to 1") && plan.contains("--table"));
+    let timetable = help("personal-timetable");
+    assert!(timetable.contains("--campus <CODE> (required)") && timetable.contains("--week"));
 }

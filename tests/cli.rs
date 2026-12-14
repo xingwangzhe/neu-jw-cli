@@ -529,3 +529,86 @@ fn includes_bell_times_in_help_and_the_parameterless_endpoint_catalog() {
     );
     assert_eq!(run(&["bell-times", "--period", "0"]).status.code(), Some(2));
 }
+
+#[test]
+fn bell_times_without_login_uses_the_same_snapshot_as_offline() {
+    let isolated = tempfile::tempdir().unwrap();
+    let invoke = |flags: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_neu-jw"))
+            .env("XDG_STATE_HOME", isolated.path())
+            .args([
+                "bell-times",
+                "--campus",
+                "浑南",
+                "--period",
+                "3-4",
+                "--format",
+                "json",
+            ])
+            .args(flags)
+            .output()
+            .unwrap()
+    };
+    let fallback = json(&invoke(&[]));
+    assert_eq!(fallback, json(&invoke(&["--offline"])));
+    assert_eq!(fallback["source"], "bundled-snapshot");
+    assert_eq!(fallback["snapshot_date"], "2026-12-14");
+    assert_eq!(fallback["campuses"][0]["periods"][0]["start_time"], "10:30");
+    assert_eq!(fallback["campuses"][0]["periods"][1]["end_time"], "12:10");
+    assert!(invoke(&[]).stderr.is_empty());
+    assert_eq!(invoke(&["--live-only"]).status.code(), Some(1));
+    assert_eq!(invoke(&["--offline", "--live-only"]).status.code(), Some(2));
+
+    let all = json(&run(&["bell-times", "--offline", "--format", "json"]));
+    let campuses = all["campuses"].as_array().unwrap();
+    assert_eq!(campuses.len(), 2);
+    assert!(
+        campuses
+            .iter()
+            .all(|c| c["periods"].as_array().unwrap().len() == 12)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn bell_times_uses_a_fast_live_response_and_falls_back_on_timeout() {
+    use std::{
+        fs,
+        os::unix::fs::PermissionsExt,
+        time::{Duration, Instant},
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("neu-jw");
+    fs::copy(env!("CARGO_BIN_EXE_neu-jw"), &exe).unwrap();
+    let runtime = dir.path().join("runtime");
+    fs::create_dir(&runtime).unwrap();
+    fs::write(runtime.join("login.mjs"), "").unwrap();
+    let node = runtime.join("node");
+    // Stand-in for the bundled runtime, not a live network call.
+    fs::write(&node, r#"#!/bin/sh
+if [ "$NEU_TEST_SLOW" = "1" ]; then exec sleep 12; fi
+printf '%s' '{"code":"0","datas":[{"campusName":"浑南校区","sectionName":"第三节","startTime":"10:31","endTime":"11:15"}]}'
+"#).unwrap();
+    fs::set_permissions(&node, fs::Permissions::from_mode(0o700)).unwrap();
+    let state = dir.path().join("neu-jw-state");
+    fs::create_dir_all(state.join("neu-jw")).unwrap();
+    fs::write(state.join("neu-jw/login.json"), "{}").unwrap();
+
+    let invoke = |slow: &str| {
+        Command::new(&exe)
+            .env("XDG_STATE_HOME", &state)
+            .env("NEU_TEST_SLOW", slow)
+            .args(["bell-times", "--format", "json"])
+            .output()
+            .unwrap()
+    };
+    let live = json(&invoke("0"));
+    assert_eq!(live["source"], "neu-homepage-bell-times");
+    assert!(live["snapshot_date"].is_null());
+    assert_eq!(live["campuses"][0]["periods"][0]["start_time"], "10:31");
+
+    let started = Instant::now();
+    let fallback = json(&invoke("1"));
+    assert!(started.elapsed() < Duration::from_secs(8));
+    assert_eq!(fallback["source"], "bundled-snapshot");
+}

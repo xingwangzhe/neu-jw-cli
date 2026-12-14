@@ -20,11 +20,12 @@
 
 ## 快速查询
 
-公开校历图片不用登录。其他联网查询先执行 `login`，在打开的 Google Chrome 专用窗口完成学校登录；用 `status` 检查状态。之后在终端运行：
+公开校历图片和内置作息表不用登录。需读取教务实时数据时，先执行 `login`，在打开的 Google Chrome 专用窗口完成学校登录；用 `status` 检查状态。之后在终端运行：
 
 ```bash
 ./neu-jw bell-times
 ./neu-jw bell-times --campus 浑南 --period 3-4 --format json
+./neu-jw bell-times --offline
 
 ./neu-jw class-week 演示班
 ./neu-jw room-list --name-contains 双馨苑
@@ -34,6 +35,7 @@
 ./neu-jw calendar --official
 ```
 
+- **作息默认在线优先。** 有本地登录态时，最多等 3 秒读取教务首页；没登录（包括校外未登录）、会话过期、接口失败或超时，直接显示 CLI 内置的 2026-12-14 快照。输出会标明来源。用 `--offline` 跳过网络，用 `--live-only` 只接受实时结果。
 - **作息和课表是两回事。** `bell-times` 回答某校区某节几点上下课。比如南湖和浑南的第一节分别是 08:00、08:30。查某天实际上什么课、有没有临时调课，用对应的课表命令。
 - **列表条件全可省略，结果分页。** 从列表选中记录后，把其 `code` 传给对应的 `*-week --code`，能消除重名歧义。周课表默认从北京时间本周一显示到周日。
 - **两种校历各有用途。** 普通 `calendar` 用教务数据查教学周；`--official` 从[学校官网图片](https://www.neu.edu.cn/xl.htm)识别寒暑假和红字日期。红字工作日是校历标记，具体放假和调休以学校后续通知为准。

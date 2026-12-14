@@ -5,13 +5,15 @@ use std::{
     error::Error,
     io::{Read, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
+    time::{Duration, Instant},
 };
 
 const ORIGIN: &str = "https://jwxt.neu.edu.cn";
 #[cfg(any(target_os = "linux", test))]
 const MAX_COOKIE: usize = 8192;
 const MAX_RESPONSE: u64 = super::INPUT_LIMIT;
+pub(super) const BELL_TIMES_BUDGET_SECS: u64 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum Query {
@@ -401,7 +403,9 @@ fn valid_cookie(value: &str) -> bool {
         })
 }
 
-fn curl(request: &Request) -> Command {
+fn curl(request: &Request, max_time: Option<u64>) -> Command {
+    let connect = max_time.unwrap_or(8).to_string();
+    let total = max_time.unwrap_or(25).to_string();
     let mut cmd = Command::new("/usr/bin/curl");
     cmd.env_clear().args([
         "--disable",
@@ -415,9 +419,9 @@ fn curl(request: &Request) -> Command {
         "--max-redirs",
         "0",
         "--connect-timeout",
-        "8",
+        &connect,
         "--max-time",
-        "25",
+        &total,
         "--max-filesize",
         "33554432",
         "--header",
@@ -499,12 +503,23 @@ pub fn auth(mode: &str) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 fn saved(request: &Request) -> Result<Value, Box<dyn Error>> {
+    saved_with_budget(request, None)
+}
+
+fn saved_with_budget(request: &Request, budget: Option<Duration>) -> Result<Value, Box<dyn Error>> {
     let data = serde_json::json!({"path":request.path,"method":match request.method{Method::Get=>"GET",Method::Post=>"POST"},"params":request.params});
-    let mut child = helper("request")?
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()?;
+    let mut cmd = helper("request")?;
+    cmd.stdin(Stdio::piped()).stdout(Stdio::piped());
+    if budget.is_some() {
+        cmd.stderr(Stdio::null());
+    }
+    let mut child = cmd.spawn()?;
     let result = serde_json::to_writer(child.stdin.take().ok_or("missing query pipe")?, &data);
+    if let Some(budget) = budget {
+        let bytes = read_with_deadline(child, budget)?;
+        result?;
+        return success(serde_json::from_slice(&bytes)?);
+    }
     let output = child.wait_with_output()?;
     if !output.status.success() {
         return Err("教务查询未完成".into());
@@ -512,9 +527,60 @@ fn saved(request: &Request) -> Result<Value, Box<dyn Error>> {
     result?;
     success(serde_json::from_slice(&output.stdout)?)
 }
+// Drain stdout concurrently so a full pipe cannot prevent the helper from exiting.
+fn read_with_deadline(mut child: Child, budget: Duration) -> Result<Vec<u8>, Box<dyn Error>> {
+    let deadline = Instant::now() + budget;
+    let stdout = child.stdout.take().expect("request helper stdout is piped");
+    let (sender, reader) = std::sync::mpsc::sync_channel(1);
+    std::thread::spawn(move || {
+        let result = (|| {
+            let mut bytes = Vec::new();
+            stdout.take(MAX_RESPONSE + 1).read_to_end(&mut bytes)?;
+            if bytes.len() as u64 > MAX_RESPONSE {
+                return Err(std::io::Error::other("response exceeds size limit"));
+            }
+            Ok(bytes)
+        })();
+        let _ = sender.send(result);
+    });
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => {
+                return Ok(
+                    reader.recv_timeout(deadline.saturating_duration_since(Instant::now()))??
+                );
+            }
+            Ok(Some(_)) => {
+                return Err("Live request failed; check your NEU session or network".into());
+            }
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(
+                    Duration::from_millis(10)
+                        .min(deadline.saturating_duration_since(Instant::now())),
+                );
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(
+                    "Live request exceeded the time limit or could not be monitored".into(),
+                );
+            }
+        }
+    }
+}
+
 fn direct(request: &Request, session_file: &Path) -> Result<Value, Box<dyn Error>> {
+    direct_with_budget(request, session_file, None)
+}
+
+fn direct_with_budget(
+    request: &Request,
+    session_file: &Path,
+    max_time: Option<u64>,
+) -> Result<Value, Box<dyn Error>> {
     let cookie = read_cookie(session_file)?;
-    let mut child = curl(request)
+    let mut child = curl(request, max_time)
         .spawn()
         .map_err(|_| "unable to run /usr/bin/curl")?;
     let mut input = child
@@ -582,8 +648,19 @@ pub(super) fn bell_times(session: Option<&Path>) -> Result<Value, Box<dyn Error>
         params: Vec::new(),
     };
     match session {
-        Some(file) => direct(&request, file),
-        None => saved(&request),
+        Some(file) => direct_with_budget(&request, file, Some(BELL_TIMES_BUDGET_SECS)),
+        None => {
+            let root = super::paths::state_home()?;
+            let filename = if cfg!(windows) {
+                "login.dpapi"
+            } else {
+                "login.json"
+            };
+            if !root.join("neu-jw").join(filename).is_file() {
+                return Err("No saved NEU session; run neu-jw login for live data".into());
+            }
+            saved_with_budget(&request, Some(Duration::from_secs(BELL_TIMES_BUDGET_SECS)))
+        }
     }
 }
 
@@ -818,7 +895,7 @@ mod tests {
     #[test]
     fn curl_invocation_is_pinned_and_does_not_follow_redirects() {
         let request = build(&example(Query::Apps)).unwrap();
-        let invocation = curl(&request);
+        let invocation = curl(&request, None);
         let argv = invocation
             .get_args()
             .map(|arg| arg.to_str().unwrap())

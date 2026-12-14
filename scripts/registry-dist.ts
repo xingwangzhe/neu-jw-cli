@@ -61,7 +61,7 @@ async function wheel() {
     const bin=join(venv,win?"Scripts":"bin");
     const runtime=join(bin,win?"python.exe":"python");
     const launcher=join(bin,win?"neu-jw.exe":"neu-jw");
-    run([runtime,"-m","pip","install","--no-index","--no-deps",join(dir,file)],scratch);
+    run([runtime,"-m","pip","install","--no-index","--no-deps","--find-links",dir,`xingwangzhe-neu-jw==${version}`],scratch);
     const env={...process.env,NEU_JW_CACHE_DIR:join(scratch,"reference")};
     if(run([launcher,"--version"],scratch,env)!=="neu-jw "+version) throw Error("Installed wheel reports unexpected version");
     run([launcher,"bell-times","--offline"],scratch,env);

@@ -67,6 +67,8 @@ neu-jw request exams --term "$term"
 
 查实时空闲教室用 `neu-jw free-rooms --campus 浑南 --period 5-6 --format json`。需要代码时用 `--list-values`。根据每条记录的 `free_periods` 和 `free_time` 判断具体空闲区间，不把查询窗口或无课理解为已获预约或活动许可。
 
+查询个人学业监测报告用 `neu-jw academic-report --format json`；只看逐门课程加 `--section courses`，用 `--course-code` 精确定位课程。成绩和选课学期是不同字段。课程状态以教务为准，未完成不等于未通过。结果含私人学业数据，默认不输出姓名学号，不上传完整报告或留在公开仓库。
+
 查询本账号培养方案优先调用 `neu-jw study-plans --format json`。顶层始终是数组；不可默认选取第一套，也不可把课组父子要求或多个专业方向的备选学分相加。用 `KZH` 和 `FKZH` 建立课程到课组及其层级的关联。
 
 查询本人考试时优先用 `neu-jw exams --format json`；用 `--term YYYY-YYYY-N` 切换学期。不把未安排考试当作当天考试，也不把课表当成考试计划。不要报名、申请缓考或把个人原始响应写进公共仓库。

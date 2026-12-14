@@ -54,3 +54,18 @@
 ### 培养方案详情
 
 `study-plans` 先请求 `pyfagl/modules/pyfacxcd/pyfacdxxcx.do`，取当前登录账号的方案列表；再按方案代码 `PYFADM` 分别请求 `pyfagl/modules/pyfaglepg/` 下的 `pyfacx.do`、`pyfakzcx.do`、`pyfakzkccx.do`。列表、课组与课程使用 `pageSize`、`pageNumber` 翻页，并与 `totalSize` 对齐。正文源字段为 `KZZD5`（专业简介）、`PYMB`（培养目标）、`XDYQ`（毕业要求）、`FATS`（毕业合格标准）、`BZ` 或 `XGSM`（补充说明）。
+
+
+### 个人学业监测报告
+
+入口是「培养 → 毕业审核 → 个人学业监测报告」。页面来自 `xyjctjapp`，实际读取 `byshapp` 的五个只读接口：
+
+| 路径（`/jwapp/sys/byshapp/` 下） | 表单字段 | 用途 |
+| --- | --- | --- |
+| `api/grbg/queryXsjbxx.do` | 无 | 本人基本信息与可查看的培养方案 |
+| `api/grbg/queryXyzhbx.do` | `fromPage=grxyjcbg`、`PYFADM`、`SCLX=04`、`XDLX` | 学分、课组树、逐门课程、方向外与方案外成绩、附加指标、课程认定 |
+| `modules/grbg/cxxsxqxf.do` | `PYFADM` | 学期学分及 GPA 趋势 |
+| `api/grbg/queryByj.do` | `XDLXDM` | 取当前修读类型对应的毕业年份 |
+| `modules/grbg/cxbysxxb.do` | `PYFADM`、`BYNF`、`XDLXDM` | 已在报告返回的学院和终审毕业/学位结论 |
+
+课程列表沿 `fanbx.children` 逐层读取。优先保留网页表格使用的 `data` 行；课程号、学期、显示成绩能逐项对齐时才合并 `checkCourseVOS` 的辅助字段。不调用 `refresh.do` 或导出接口，不传学号。

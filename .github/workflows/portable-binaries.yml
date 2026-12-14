@@ -12,7 +12,7 @@ on:
         default: true
 
 concurrency:
-  group: rust-ci-${{ github.ref }}
+  group: rust-ci-${{ github.event_name == 'workflow_dispatch' && 'manual' || 'push-pr' }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -64,9 +64,8 @@ jobs:
         run: |
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
-      - name: Gate help on every CLI level
-        run: cargo test --locked help_gate
-      - name: Run tests
+      # The full suite includes help_gate, which checks every command level.
+      - name: Run tests, including the recursive help gate
         run: cargo test --locked
       - name: Build release binary
         if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_artifacts)
@@ -138,7 +137,7 @@ jobs:
   publish-npm:
     name: Publish npm packages with OIDC
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') && vars.NPM_TRUSTED_PUBLISH_ENABLED == 'true'
-    needs: release
+    needs: build
     runs-on: ubuntu-24.04
     environment: npm
     permissions:
@@ -167,7 +166,7 @@ jobs:
   publish-pypi:
     name: Publish PyPI wheels with OIDC
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') && vars.PYPI_TRUSTED_PUBLISH_ENABLED == 'true'
-    needs: release
+    needs: build
     runs-on: ubuntu-24.04
     environment: pypi
     permissions:

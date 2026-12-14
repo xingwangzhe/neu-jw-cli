@@ -1,6 +1,6 @@
 # npm 与 PyPI 发布
 
-GitHub CI 每个平台只构建一次原生 CLI；npm 平台包和 PyPI wheel 都从对应的校验归档打包，再安装验证。手动运行 CI 可以下载产物，不触发发布。稳定版本的 GitHub Release 验证通过后才进入两个独立的注册表发布任务。预发布 tag 仍只发 GitHub 归档。
+GitHub CI 每个平台只构建一次原生 CLI；npm 平台包和 PyPI wheel 都从对应的校验归档打包，再安装验证。手动运行 CI 可以下载产物，不触发发布。稳定版本在五个平台全部通过测试和产物校验后，并行发布到 GitHub Release、npm 和 PyPI。npm 先发布五个平台子包，再发布主包。预发布 tag 仍只发 GitHub 归档。
 
 | 平台 | npm 原生包 | PyPI wheel 平台 |
 | --- | --- | --- |

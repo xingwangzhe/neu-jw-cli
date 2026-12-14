@@ -637,7 +637,7 @@ fn my_exams_is_a_distinct_read_only_query_with_a_term_filter() {
 }
 
 #[test]
-fn every_request_has_its_own_english_help_and_only_applicable_options() {
+fn help_gate_every_request_has_english_help_and_only_applicable_options() {
     let catalog = json(&run(&["catalog", "--format", "json"]));
     for row in catalog["endpoints"].as_array().unwrap() {
         let query = row["query"].as_str().unwrap();
@@ -698,5 +698,41 @@ fn free_room_help_and_invalid_ranges_are_available_offline() {
     ] {
         let out = run(&args);
         assert!(!out.status.success(), "{args:?}");
+    }
+}
+
+#[test]
+fn help_gate_actual_binary_checks_every_listed_subcommand() {
+    let root = run(&["--help"]);
+    assert!(root.status.success() && root.stderr.is_empty());
+    let help = String::from_utf8(root.stdout).unwrap();
+    let commands = help
+        .split_once("Commands:\n")
+        .unwrap()
+        .1
+        .split_once("\n\n")
+        .unwrap()
+        .0;
+    let names = commands
+        .lines()
+        .filter_map(|line| line.split_whitespace().next())
+        .filter(|name| *name != "help")
+        .collect::<Vec<_>>();
+    assert!(names.contains(&"request") && names.contains(&"free-rooms"));
+    for name in names {
+        let output = run(&[name, "--help"]);
+        assert!(
+            output.status.success() && output.stderr.is_empty(),
+            "{name} --help"
+        );
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            text.contains("Usage:") && text.contains("--help"),
+            "{name}: incomplete help"
+        );
+        assert!(
+            !text.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)),
+            "{name}: non-English help"
+        );
     }
 }

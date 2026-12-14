@@ -77,4 +77,6 @@ cargo build --release --locked
 
 `python3 scripts/dist.py package --platform linux-x64` 可组装本机对应的可移植归档，输出在 `dist/`，附 SHA-256。打包脚本会在独立目录验证 OCR、补全和登录组件。
 
+CI 在六个平台逐级检查 `--help`。主命令、子命令和查询层级缺少帮助选项，或执行帮助返回错误，均会阻断测试及发版。新增子命令会自动纳入检查，本地可运行 `cargo test --locked help_gate`。
+
 PR 和普通 `main` 推送在六个平台运行 Rust 检查与测试，不发版。推送与 `Cargo.toml` 版本一致的 `vX.Y.Z` 标签后，CI 才测试、打包、校验并发布 GitHub Release。接口实现见[导航与 API 映射](docs/navigation-api.md)。

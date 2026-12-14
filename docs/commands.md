@@ -278,7 +278,7 @@ neu-jw request class-detail --class-code OFFICIAL_CODE --kind-code OFFICIAL_TYPE
 ./bin/neu-jw teacher-week TEACHER_NAME
 ```
 
-`teacher-list` 的筛选项都可省略。默认查当前学期第 1 页、每页 10 条，支持 `--term`、`--page`、`--page-size` 和 `--format json`。列表显示教工号、教师名、所在单位、职称等信息。姓名重名时先查看列表，再用 `teacher-week --code CODE` 选定教师，不自动取首条。
+将示例中的 `TEACHER_NAME` 换成要查询的教师姓名。`teacher-list` 的筛选项都可省略。默认查当前学期第 1 页、每页 10 条，支持 `--term`、`--page`、`--page-size` 和 `--format json`。列表显示教工号、教师名、所在单位、职称等信息。姓名重名时先查看列表，再用 `teacher-week --code CODE` 选定教师，不自动取首条。
 
 | 教务页面筛选项 | CLI 参数 | 接口字段 |
 |---|---|---|

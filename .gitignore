@@ -20,3 +20,6 @@ cookies.txt
 # Python packaging-script caches
 __pycache__/
 *.pyc
+
+# Local CodeGraph index
+.codegraph/

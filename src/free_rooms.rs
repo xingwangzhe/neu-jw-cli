@@ -1,4 +1,4 @@
-use super::{Format, class_list, class_week, live, plain};
+use super::{Format, class_list, class_week, live, plain, reference};
 use chrono::NaiveDate;
 use clap::{Args, ValueEnum};
 use serde::{Deserialize, Serialize};
@@ -52,6 +52,12 @@ pub(super) struct Options {
     /// List the school's valid values instead of searching rooms.
     #[arg(long, value_enum, conflicts_with_all=["campus","building","room_type","name_contains","date","start_period","end_period","period","page","page_size"])]
     list_values: Option<Dictionary>,
+    /// Only available with --list-values; refresh that lookup table, not room availability.
+    #[arg(long, requires = "list_values", conflicts_with = "offline")]
+    refresh: bool,
+    /// Only available with --list-values; never query the network.
+    #[arg(long, requires = "list_values")]
+    offline: bool,
     /// Output format: text or JSON.
     #[arg(long, value_enum, default_value = "text")]
     format: Format,
@@ -62,24 +68,74 @@ pub(super) struct Options {
 
 #[derive(Deserialize, Serialize)]
 struct Choice {
-    #[serde(rename(deserialize = "id", serialize = "code"), alias = "DM")]
+    #[serde(
+        rename(deserialize = "id", serialize = "code"),
+        alias = "DM",
+        alias = "code"
+    )]
     code: String,
     #[serde(alias = "MC")]
     name: String,
 }
 
-fn choices(kind: Dictionary, session: Option<&Path>) -> Result<Vec<Choice>, Box<dyn Error>> {
+fn choices(
+    kind: Dictionary,
+    session: Option<&Path>,
+    flags: reference::Flags,
+) -> Result<(Vec<Choice>, reference::Metadata), Box<dyn Error>> {
     use live::FreeRoomAction::*;
-    let (action, key) = match kind {
-        Dictionary::Campuses => (Campuses, "code"),
-        Dictionary::Buildings => (Buildings, "code"),
-        Dictionary::RoomTypes => (Types, "code"),
-        Dictionary::Periods => (Periods, "jc"),
+    let (action, key, file) = match kind {
+        Dictionary::Campuses => (Campuses, "code", "campuses"),
+        Dictionary::Buildings => (Buildings, "code", "buildings"),
+        Dictionary::RoomTypes => (Types, "code", "room-types"),
+        Dictionary::Periods => (Periods, "jc", "periods"),
     };
-    let mut response = live::free_rooms(action, Vec::new(), session)?;
-    Ok(serde_json::from_value(
-        response["datas"][key]["rows"].take(),
-    )?)
+    reference::get(
+        file,
+        flags,
+        "NEU room filter dictionary",
+        |values: &Vec<Choice>| {
+            let mut codes = std::collections::BTreeSet::new();
+            !values.is_empty()
+                && values.iter().all(|v| {
+                    class_list::code(&v.code).is_ok()
+                        && !v.name.trim().is_empty()
+                        && !v.name.chars().any(char::is_control)
+                        && codes.insert(&v.code)
+                })
+        },
+        || {
+            let mut response = live::free_rooms(action, Vec::new(), session)?;
+            Ok(serde_json::from_value(
+                response["datas"][key]["rows"].take(),
+            )?)
+        },
+    )
+}
+
+pub(super) fn refresh_all() -> reference::RefreshResults {
+    [
+        (Dictionary::Campuses, "campuses"),
+        (Dictionary::Buildings, "buildings"),
+        (Dictionary::RoomTypes, "room-types"),
+        (Dictionary::Periods, "periods"),
+    ]
+    .into_iter()
+    .map(|(kind, name)| {
+        (
+            name.to_owned(),
+            choices(
+                kind,
+                None,
+                reference::Flags {
+                    refresh: true,
+                    offline: false,
+                },
+            )
+            .map(|_| ()),
+        )
+    })
+    .collect()
 }
 
 fn resolve(
@@ -93,10 +149,14 @@ fn resolve(
             name: value.to_owned(),
         });
     }
-    let mut matched = choices(kind, session)?.into_iter().filter(|c| {
-        c.name == value
-            || matches!(kind, Dictionary::Campuses) && c.name.strip_suffix("校区") == Some(value)
-    });
+    let mut matched = choices(kind, session, reference::Flags::default())?
+        .0
+        .into_iter()
+        .filter(|c| {
+            c.name == value
+                || matches!(kind, Dictionary::Campuses)
+                    && c.name.strip_suffix("校区") == Some(value)
+        });
     match (matched.next(), matched.next()) {
         (Some(one), None) => Ok(one),
         _ => Err(
@@ -235,12 +295,19 @@ fn period_window(args: &Options) -> Result<(u8, u8), Box<dyn Error>> {
 pub(super) fn run(args: Options, mut out: impl Write) -> Result<(), Box<dyn Error>> {
     let session = args.session_file.as_deref();
     if let Some(kind) = args.list_values {
-        let values = choices(kind, session)?;
+        let (values, meta) = choices(
+            kind,
+            session,
+            reference::Flags {
+                refresh: args.refresh,
+                offline: args.offline,
+            },
+        )?;
         match args.format {
             Format::Json => {
                 serde_json::to_writer_pretty(
                     &mut out,
-                    &json!({"source":"neu-free-room-options","values":values}),
+                    &json!({"source":"neu-free-room-options","reference":meta,"values":values}),
                 )?;
                 writeln!(out)?;
             }

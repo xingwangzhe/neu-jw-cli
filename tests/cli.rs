@@ -5,7 +5,9 @@ use std::{
 };
 
 fn run(args: &[&str]) -> std::process::Output {
+    let cache = tempfile::tempdir().unwrap();
     Command::new(env!("CARGO_BIN_EXE_neu-jw"))
+        .env("NEU_JW_CACHE_DIR", cache.path())
         .args(args)
         .output()
         .unwrap()
@@ -536,6 +538,7 @@ fn bell_times_without_login_uses_the_same_snapshot_as_offline() {
     let invoke = |flags: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_neu-jw"))
             .env("XDG_STATE_HOME", isolated.path())
+            .env("NEU_JW_CACHE_DIR", isolated.path().join("refs"))
             .args([
                 "bell-times",
                 "--campus",
@@ -550,7 +553,9 @@ fn bell_times_without_login_uses_the_same_snapshot_as_offline() {
             .unwrap()
     };
     let fallback = json(&invoke(&[]));
-    assert_eq!(fallback, json(&invoke(&["--offline"])));
+    let cached = json(&invoke(&["--offline"]));
+    assert_eq!(fallback["campuses"], cached["campuses"]);
+    assert_eq!(cached["source"], "cache");
     assert_eq!(fallback["source"], "bundled-snapshot");
     assert_eq!(fallback["snapshot_date"], "2026-12-14");
     assert_eq!(fallback["campuses"][0]["periods"][0]["start_time"], "10:30");
@@ -571,7 +576,7 @@ fn bell_times_without_login_uses_the_same_snapshot_as_offline() {
 
 #[cfg(unix)]
 #[test]
-fn bell_times_uses_a_fast_live_response_and_falls_back_on_timeout() {
+fn bell_times_refresh_writes_json_and_timeout_preserves_it() {
     use std::{
         fs,
         os::unix::fs::PermissionsExt,
@@ -593,24 +598,28 @@ printf '%s' '{"code":"0","datas":[{"campusName":"浑南校区","sectionName":"�
     fs::create_dir_all(state.join("neu-jw")).unwrap();
     fs::write(state.join("neu-jw/login.json"), "{}").unwrap();
 
-    let invoke = |slow: &str| {
+    let invoke = |slow: &str, flags: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_neu-jw"))
             .env("PATH", &path)
             .env("XDG_STATE_HOME", &state)
+            .env("NEU_JW_CACHE_DIR", dir.path().join("refs"))
             .env("NEU_TEST_SLOW", slow)
             .args(["bell-times", "--format", "json"])
+            .args(flags)
             .output()
             .unwrap()
     };
-    let live = json(&invoke("0"));
+    let live = json(&invoke("0", &["--refresh"]));
     assert_eq!(live["source"], "neu-homepage-bell-times");
     assert!(live["snapshot_date"].is_null());
     assert_eq!(live["campuses"][0]["periods"][0]["start_time"], "10:31");
 
     let started = Instant::now();
-    let fallback = json(&invoke("1"));
+    assert!(!invoke("1", &["--refresh"]).status.success());
+    let fallback = json(&invoke("1", &[]));
     assert!(started.elapsed() < Duration::from_secs(8));
-    assert_eq!(fallback["source"], "bundled-snapshot");
+    assert_eq!(fallback["source"], "cache");
+    assert_eq!(fallback["campuses"], live["campuses"]);
 }
 
 #[test]
@@ -856,4 +865,69 @@ fn message_help_documents_read_only_categories_and_cache_controls() {
     ] {
         assert!(!run(&invalid).status.success(), "{invalid:?}");
     }
+}
+
+#[test]
+fn reference_seed_initialization_and_offline_queries() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_neu-jw"))
+            .env("NEU_JW_CACHE_DIR", dir.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let first = run(&["--init-cache"]);
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 9);
+    let rooms = json(&run(&["room-directory", "--offline", "--format", "json"]));
+    assert_eq!(rooms["total"], 994);
+    assert!(rooms["rooms"][0].get("scheduled").is_none());
+    assert!(rooms["rooms"][0].get("managing_unit").is_none());
+    let fields = json(&run(&[
+        "free-rooms",
+        "--list-values",
+        "buildings",
+        "--offline",
+        "--format",
+        "json",
+    ]));
+    assert_eq!(fields["values"].as_array().unwrap().len(), 11);
+    let annual = json(&run(&[
+        "calendar",
+        "--official",
+        "--date",
+        "2027-01-18",
+        "--offline",
+        "--format",
+        "json",
+    ]));
+    assert_eq!(annual["date"]["date"], "2027-01-18");
+    assert!(
+        !run(&[
+            "calendar",
+            "--official",
+            "--date",
+            "2099-01-01",
+            "--offline"
+        ])
+        .status
+        .success()
+    );
+    let teaching = json(&run(&[
+        "calendar",
+        "--term",
+        "2026-2027-1",
+        "--offline",
+        "--format",
+        "json",
+    ]));
+    assert_eq!(teaching["total_weeks"], 26);
+    assert!(!run(&["grades", "--refresh"]).status.success());
+    assert!(!run(&["free-rooms", "--refresh"]).status.success());
+    assert!(run(&["--init-cache"]).status.success());
 }

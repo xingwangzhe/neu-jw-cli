@@ -527,6 +527,9 @@ pub(super) fn class_read(
         Weeks => Query::TermWeeks.route().0,
         Types => Query::ClassTypes.route().0,
         Lookup => "/jwapp/sys/kbapp/modules/qxkbcx/bjlb.do",
+        RoomLookup => "/jwapp/sys/kbapp/modules/qxkbcx/jslb.do",
+        TeacherLookup => "/jwapp/sys/kbapp/modules/qxkbcx/lslb.do",
+        TeacherCampuses => "/jwapp/sys/kbapp/api/qxkbcx/getMyScheduledCampus.do",
         Detail => Query::ClassDetail.route().0,
     };
     let request = Request {

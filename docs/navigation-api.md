@@ -29,3 +29,7 @@
 优先验证课表、课程、考试、成绩、学习日程这五类读操作。每接一项先证实请求方法、作用范围、响应字段和错误／空值语义；设置写入、切换身份、退出、标记已读、选退课不纳入只读 CLI。后续已接入的成绩和培养方案等模块见 [联网实测](live-verification.md)。
 
 主页分包 SHA-256：`f210585c8e2366f911fb8db90cc72038b5a5506f4fbea0d72c8ab5f00389fc6a`。
+
+教室课表使用同一模块。学校类型列表返回 `01` / `qxkbcx-jaskb` / `jslb`。列表是 `POST /jwapp/sys/kbapp/modules/qxkbcx/jslb.do`，学期、分页及 `querySetting` 的提交方式与班级列表一致；`*searchMeta=1` 返回教室筛选字段。教室分页结果的校区是 `XXXQDM`，读取明细时作为 `XQDM`，与所选 `CODE`、学期、教学周、课表类型一起提交。教室明细的名称可能附带 `[教室代码]`，校验时允许该后缀。
+
+教师课表类型由权限列表确认是 `02` / `qxkbcx-jskb` / `lslb`。`POST /jwapp/sys/kbapp/modules/qxkbcx/lslb.do` 提交学期、分页及可选 `querySetting`；在相同路径用 `*searchMeta=1` 查看筛选模型。从教师列表取得 `CODE` 后，以该代码、`KBLX=02` 和学期查询 `/jwapp/sys/kbapp/api/qxkbcx/getMyScheduledCampus.do`，再按返回的校区和教学周读取 `getScheduleDetail`。教师列表明确标记未排课、校区列表也为空时，CLI 才返回空周课表。

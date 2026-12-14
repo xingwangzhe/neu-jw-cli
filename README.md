@@ -1,5 +1,15 @@
 # neu-jw 东北大学本科教务查询
 
+## 功能列表
+
+- [x] 全校课表查询（班级、教室、教师）
+  - [x] 班级课表：可按需筛选班级列表，选中班级后查看指定周的课表。
+  - [x] 教室课表：支持分页筛选教室和按周查看排课。
+  - [x] 教师课表：支持分页筛选教师和按周查看排课。
+- [x] 我的课表：查询当前账号的个人课表。
+- [x] 我的成绩：按学期查询个人成绩。
+- [x] 培养方案：查看方案列表、课组要求和课程。
+
 ## 0.5 先登录，再从终端直接查
 
 本机使用 Linux、Rust、Bun、playwright-core 和系统 Google Chrome。Chrome 仅用于首次登录和过期后重登。发布版通过构建时项目路径调用 login.mjs，请在移动仓库后重新构建。
@@ -151,3 +161,59 @@ neu-jw request class-detail --class-code OFFICIAL_CODE --kind-code OFFICIAL_TYPE
 这些条件随 `querySetting` 发给班级列表接口，筛选发生在分页之前。班级代码和名称之外的下拉项使用校方代码，不使用中文显示名。
 
 `class-week 演示班` 是快捷写法：先在班级列表精确匹配，再取课表，不会选第一条近似匹配。多条结果先用 `class-list` 核对，再传 `--code`。这条命令也接受描述列表的筛选项。`--teaching-week`、`--meeting-weekday`、`--meeting-period` 过滤候选班级；`--date`、`--weekday`、`--period` 控制已选班级实际输出的自然周、星期和节次，两者互不替代。
+
+### 教室课表：先筛教室，再查排课
+
+```bash
+./bin/neu-jw room-list
+./bin/neu-jw room-list --name-contains 双馨苑 --campus 00 --capacity 1-50
+./bin/neu-jw room-week --code 000081A05
+```
+
+`room-list` 的筛选项全部可省略，默认查当前学期第 1 页、每页 10 条。可用 `--term`、`--page`、`--page-size` 调整查询范围。文本显示名称及教务代码，`--format json` 输出结构化列表和分页总数。筛选在校方接口分页前执行。
+
+| 教务页面筛选项 | CLI 参数 | 接口字段 |
+|---|---|---|
+| 是否存在排课 | `--scheduled yes` / `no` | `SFPK` |
+| 教室代码 | `--code-contains 000081`（包含）；`--code 000081A05`（精确） | `CODE` |
+| 教室名称 | `--name-contains 双馨苑` | `JASMC` |
+| 所属校区 | `--campus 00` | `XXXQDM` |
+| 所属教学楼 | `--building 00008` | `JXLDM` |
+| 上课周次 | `--teaching-week 16,17` | `SKZC` |
+| 上课星期 | `--meeting-weekday 1,3`（周一为 1） | `SKXQ` |
+| 节次 | `--meeting-period 3-4` | `JC` |
+| 使用范围 | `--usage 1` | `NEUSYFWDM` |
+| 所属实验中心 | `--lab-center CODE` | `SYZCDM` |
+| 容量 | `--capacity 30-60` | `RNNEU` |
+| 楼层（更多条件） | `--floor 1` | `LC` |
+| 教室类型（更多条件） | `--room-type 06` | `JASLXDM` |
+| 管理单位（更多条件） | `--managing-unit 09` | `DWDM` |
+| 关键字 | `--keyword 双馨苑` | 教室代码或名称包含 |
+
+下拉项用校方代码，多选值用逗号分隔。节次和容量均可只设下限（如 `3-`）或上限（如 `-4`）。`room-week` 也可只填准确的教室名称；如果重名，先用 `room-list` 核对再按 `--code` 选择。课表默认输出北京时间本周周一至周日，用 `--date` 选周，用 `--weekday` 或 `--period` 缩小课表输出范围；这些参数与教室列表筛选分开。
+
+### 教师课表：筛选教师，再按周查看排课
+
+```bash
+./bin/neu-jw teacher-list
+./bin/neu-jw teacher-list --name-contains TEACHER_NAME --unit 37
+./bin/neu-jw teacher-week TEACHER_NAME
+```
+
+`teacher-list` 的筛选项都可省略。默认查当前学期第 1 页、每页 10 条，支持 `--term`、`--page`、`--page-size` 和 `--format json`。列表显示教工号、教师名、所在单位、职称等信息。姓名重名时先查看列表，再用 `teacher-week --code CODE` 选定教师，不自动取首条。
+
+| 教务页面筛选项 | CLI 参数 | 接口字段 |
+|---|---|---|
+| 是否存在排课 | `--scheduled yes` / `no` | `SFPK` |
+| 教工号 | `--code-contains TEXT`（包含）；`--code CODE`（精确） | `CODE` |
+| 教师名 | `--name-contains TEACHER_NAME` | `XM` |
+| 所在单位 | `--unit 37` | `SZDWDM` |
+| 职称 | `--title CODE` | `ZYJSZWDM` |
+| 上课周次 | `--teaching-week 16,17` | `SKZC` |
+| 上课星期 | `--meeting-weekday 1,3`（周一为 1） | `SKXQ` |
+| 节次 | `--meeting-period 3-4` | `JC` |
+| 性别（更多条件） | `--gender CODE` | `XBDM` |
+| 是否外聘（更多条件） | `--external yes` / `no` | `SFWP` |
+| 关键字 | `--keyword TEACHER_NAME` | 教工号或教师名包含 |
+
+下拉项使用教务代码，多值用逗号分隔。列表先由校方筛选再分页。`teacher-week` 默认合并该教师所有官方排课校区，可用 `--campus` 只看一个校区。默认输出北京时间本周周一至周日，可用 `--date` 选周、`--weekday` 或 `--period` 缩小输出范围。

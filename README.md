@@ -13,7 +13,7 @@
 
 ## 下载安装
 
-GitHub Actions 的「Portable CLI binaries」构建六种归档：Linux 和 Windows 的 x64、ARM64，及 macOS Intel、Apple Silicon。下载对应归档，保留解压目录中的 `models/`、`runtime/` 和 `neu-jw.bundle`。可以把整个目录放进包含中文或空格的路径；CLI 按自身位置找资源，不从当前工作目录找。归档包含中文 OCR 模型、Node.js 和 Playwright；不要求安装 Rust、Node.js、FFmpeg 或 Tesseract。
+GitHub Release 提供六种归档：Linux 和 Windows 的 x64、ARM64，及 macOS Intel、Apple Silicon。下载对应归档，保留解压目录中的 `models/`、`runtime/` 和 `neu-jw.bundle`。可以把整个目录放进包含中文或空格的路径；CLI 按自身位置找资源，不从当前工作目录找。归档包含中文 OCR 模型、Node.js 和 Playwright；不要求安装 Rust、Node.js、FFmpeg 或 Tesseract。
 
 ```bash
 ./neu-jw calendar --official
@@ -28,6 +28,12 @@ Windows PowerShell 用 `.\neu-jw.exe`。仅 `login` 或重新登录需要已安�
 发布包的 `completions/` 已包含 Bash、Zsh、Fish 和 PowerShell 脚本，也可用 `neu-jw completions <shell>` 单独生成。生成只写标准输出，不修改 Shell 配置。PowerShell 脚本同时支持 `neu-jw` 和 `neu-jw.exe`。
 
 把带空格的输入文件路径作为一个参数传入，例如 PowerShell 下的 `.\neu-jw.exe timetable --input "C:\教务 数据\周表.json" --week 3 --format json`。错误写到标准错误；参数错误返回 2，查询或文件处理错误返回 1。
+
+### CI 与发版
+
+- PR 和推送到 `main`：六个平台运行 `cargo fmt --check`、Clippy 和 Rust 测试；不打包、不发版。
+- 推送与 `Cargo.toml` 版本一致的 `vX.Y.Z` 标签：六个平台先通过相同测试，再构建、打包并运行发行包冒烟测试。发布任务校验六个归档的 SHA-256 后统一发布到 GitHub Releases。带后缀的版本标签发布为预发行版。
+- `neu-jw --help` 及各命令的 `--help` 默认使用英文；`neu-jw catalog --format json` 可供自动化查询接口与参数名。教务返回的课程名和地点保留原文。
 
 从源码开发（Python 3.11+ 用于下载校验模型、组装发行包）：
 

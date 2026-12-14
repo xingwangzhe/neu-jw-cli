@@ -15,30 +15,45 @@ const MAX_RESPONSE: u64 = super::INPUT_LIMIT;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum Query {
+    /// Current term code and name.
     Term,
+    /// Teaching-week boundaries. Requires --term.
     TermWeeks,
+    /// Campus codes for the signed-in account. Requires --term.
     PersonalCampuses,
+    /// Period layout for a campus. Requires --term and --campus.
     PersonalSections,
+    /// Personal timetable. Requires --term and --campus; --week is optional.
     PersonalTimetable,
+    /// Signed-in student course list. Requires --term.
     Courses,
+    /// Signed-in student exam list. Requires --term.
     Exams,
+    /// Signed-in student score summary. Requires --term.
     Scores,
-    /// 我的成绩（按学期）
+    /// Personal grades for a term.
     Grades,
-    /// 培养方案列表
+    /// List study plans.
     Plans,
-    /// 方案基本信息
+    /// Read the selected study plan.
     Plan,
-    /// 课组要求
+    /// Read the selected plan’s course-group requirements.
     PlanGroups,
-    /// 方案课程
+    /// List courses in the selected plan.
     PlanCourses,
+    /// Teaching week for a date in the homepage calendar. Requires --date.
     CalendarWeek,
+    /// Homepage calendar events for a month. Requires --date and --role.
     CalendarMonth,
+    /// Homepage calendar events for a day. Requires --date and --role.
     CalendarDay,
+    /// Menus visible to a role in the signed-in session. Requires --role.
     Menus,
+    /// Applications visible to the signed-in account.
     Apps,
+    /// Available NEU timetable types and identifiers.
     ClassTypes,
+    /// Raw class timetable. Requires --term, --campus, --class-code, and --kind-code.
     ClassDetail,
 }
 
@@ -46,23 +61,28 @@ pub enum Query {
 pub struct RequestArgs {
     #[arg(value_enum)]
     query: Query,
-    /// A private, owner-only mode-0600 file containing one Cookie header value.
+    /// Linux only: private mode-0600 file containing a single Cookie header value.
     #[arg(long, value_name = "PRIVATE_FILE", value_hint=clap::ValueHint::FilePath)]
     session_file: Option<PathBuf>,
-    /// PYFADM from plans
+    /// Study plan identifier (PYFADM) returned by request plans.
     #[arg(long)]
     plan_code: Option<String>,
+    /// Page number for plans; defaults to 1.
     #[arg(long,value_parser=clap::value_parser!(u32).range(1..))]
     page: Option<u32>,
     /// Print selected fields instead of the JSON envelope
     #[arg(long)]
     table: bool,
+    /// Academic term code for queries that require a term (e.g. 2026-2027-1).
     #[arg(long, value_name = "YYYY-YYYY-N")]
     term: Option<String>,
+    /// Campus code (XQDM) for timetable and period queries.
     #[arg(long, value_name = "CODE")]
     campus: Option<String>,
+    /// Optional teaching week for a raw timetable query (1-60).
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u16).range(1..=60))]
     week: Option<u16>,
+    /// Date for the corresponding homepage calendar query.
     #[arg(long, value_name = "YYYY-MM-DD")]
     date: Option<NaiveDate>,
     /// Role code displayed in the authorized owner session (menus/day/month only).

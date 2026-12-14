@@ -21,90 +21,93 @@ enum Scheduled {
 
 #[derive(Args, Default)]
 struct Filters {
-    /// 是否存在排课：yes 或 no（逗号分隔）
+    /// Filter by scheduled status; use yes, no, or a comma-separated list.
     #[arg(long, value_enum, value_delimiter = ',')]
     scheduled: Vec<Scheduled>,
-    /// 教室代码包含指定文字
+    /// Match classroom codes containing this text.
     #[arg(long, value_parser=nonempty)]
     code_contains: Option<String>,
-    /// 教室名称包含指定文字
+    /// Match classroom names containing this text.
     #[arg(long, value_parser=nonempty)]
     name_contains: Option<String>,
-    /// 所属校区代码（逗号分隔）
+    /// Filter by campus code; use commas for multiple campuses.
     #[arg(long, value_delimiter=',', value_parser=code)]
     campus: Vec<String>,
-    /// 所属教学楼代码（逗号分隔）
+    /// Filter by building code; use commas for multiple buildings.
     #[arg(long, value_delimiter=',', value_parser=code)]
     building: Vec<String>,
-    /// 上课周次（逗号分隔）
+    /// Filter records by teaching week; use commas for multiple weeks.
     #[arg(long="teaching-week", value_delimiter=',', value_parser=clap::value_parser!(u16).range(1..))]
     weeks: Vec<u16>,
-    /// 上课星期（周一=1，周日=7，逗号分隔）
+    /// Filter records by weekday (Monday=1, Sunday=7); use commas for multiple days.
     #[arg(long="meeting-weekday", value_delimiter=',', value_parser=clap::value_parser!(u8).range(1..=7))]
     weekdays: Vec<u8>,
-    /// 节次：N、N-M、N-（仅下限）、-M（仅上限）
+    /// Filter records by period. Use N, N-M, N- for a minimum, or -M for a maximum.
     #[arg(long, allow_hyphen_values=true, value_parser=parse_range)]
     meeting_period: Option<PeriodRange>,
-    /// 使用范围代码（逗号分隔）
+    /// Filter by NEU room usage code; use commas for multiple codes.
     #[arg(long, value_delimiter=',', value_parser=code)]
     usage: Vec<String>,
-    /// 所属实验中心代码（逗号分隔）
+    /// Filter by lab-center code; use commas for multiple codes.
     #[arg(long, value_delimiter=',', value_parser=code)]
     lab_center: Vec<String>,
-    /// 容量：N、N-M、N-（仅下限）、-M（仅上限）
+    /// Filter by capacity: N seats, N-M, N- (minimum), or -M (maximum).
     #[arg(long, allow_hyphen_values=true, value_parser=capacity_range)]
     capacity: Option<CapacityRange>,
-    /// 楼层（高级筛选）
+    /// Floor number; negative values identify basement levels.
     #[arg(long, allow_negative_numbers = true)]
     floor: Option<i16>,
-    /// 教室类型代码（高级筛选，逗号分隔）
+    /// Filter by classroom type code; use commas for multiple codes.
     #[arg(long, value_delimiter=',', value_parser=code)]
     room_type: Vec<String>,
-    /// 管理单位代码（高级筛选，逗号分隔）
+    /// Filter by managing-unit code; use commas for multiple codes.
     #[arg(long, value_delimiter=',', value_parser=code)]
     managing_unit: Vec<String>,
-    /// 关键字：教室代码或名称包含指定文字
+    /// Match a classroom code or name containing this keyword.
     #[arg(long, value_parser=nonempty)]
     keyword: Option<String>,
 }
 
 #[derive(Args)]
 pub(super) struct ListOptions {
-    /// 教室代码（精确匹配）
+    /// Match one official classroom code exactly.
     #[arg(long, value_parser=code)]
     code: Option<String>,
     #[command(flatten)]
     filters: Filters,
-    /// 学年学期代码，默认教务当前学期
+    /// Academic term code (e.g. 2026-2027-1); defaults to the current term.
     #[arg(long, value_parser=code)]
     term: Option<String>,
-    /// 列表页码（从 1 开始）
+    /// Page number, starting at 1.
     #[arg(long, default_value_t=1, value_parser=clap::value_parser!(u32).range(1..))]
     page: u32,
-    /// 每页条数
+    /// Number of records per page (1-100).
     #[arg(long, default_value_t=10, value_parser=clap::value_parser!(u32).range(1..=100))]
     page_size: u32,
+    /// Output format: text for reading, JSON for automation.
     #[arg(long, value_enum, default_value = "text")]
     format: Format,
+    /// Linux only: use a private mode-0600 file instead of the saved session.
     #[arg(long, value_hint=clap::ValueHint::FilePath)]
     session_file: Option<PathBuf>,
 }
 
 #[derive(Args)]
 pub(super) struct WeekArgs {
-    /// 教室名称（精确匹配）
-    #[arg(value_name="教室名称", required_unless_present="code", conflicts_with="code", value_parser=nonempty)]
+    /// Exact classroom name; use --code if the name is ambiguous.
+    #[arg(value_name="ROOM_NAME", required_unless_present="code", conflicts_with="code", value_parser=nonempty)]
     name: Option<String>,
-    /// 从 room-list 取得的教室代码
+    /// Official classroom code returned by room-list.
     #[arg(long, value_parser=code)]
     code: Option<String>,
-    /// 学年学期代码，默认教务当前学期
+    /// Academic term code (e.g. 2026-2027-1); defaults to the current term.
     #[arg(long, value_parser=code)]
     term: Option<String>,
     #[command(flatten)]
     week: WeekOptions,
     #[command(flatten)]
     filters: Filters,
+    /// Linux only: use a private mode-0600 file instead of the saved session.
     #[arg(long, value_hint=clap::ValueHint::FilePath)]
     session_file: Option<PathBuf>,
 }

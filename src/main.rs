@@ -23,7 +23,13 @@ use std::{
 const INPUT_LIMIT: u64 = 32 * 1024 * 1024;
 
 #[derive(Parser)]
-#[command(name = "neu-jw", about, version)]
+#[command(
+    name = "neu-jw",
+    about = "Read-only Northeastern University academic timetable and calendar queries.",
+    after_long_help = "Run neu-jw <command> --help for arguments and examples.
+Use --format json where available for automation.",
+    version
+)]
 struct Args {
     #[command(subcommand)]
     command: Command,
@@ -31,34 +37,58 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Command {
-    /// 生成 Shell 自动补全脚本（输出到标准输出）
+    /// Write a shell-completion script to standard output.
     Completions {
         #[arg(value_enum)]
         shell: Shell,
     },
-    /// 打开专用窗口，手动登录学校后保存教务登录态
+    /// Open an isolated browser window for NEU sign-in and save the verified session.
     Login,
-    /// 使用培养方案列表验证本地登录态
+    /// Check whether the saved session can access NEU.
     Status,
-    /// 清除本地教务登录态
+    /// Remove only the local NEU session saved by this CLI.
     Logout,
-    /// 复用预先登录的教务会话，直接发起只读 HTTPS 查询
+    /// Run an allow-listed read-only NEU query using the saved session.
+    #[command(
+        after_long_help = "Examples:\n  neu-jw request term\n  neu-jw request term-weeks --term 2026-2027-1\n  neu-jw request plans --page 1 --table\nUse neu-jw catalog --format json to discover each query and its allowed fields."
+    )]
     Request(live::RequestArgs),
-    /// 按班名查询包含指定日期的周一到周日的官方班级课表
+    /// Show the official Monday-to-Sunday timetable for a selected class.
+    #[command(
+        after_long_help = "Select one class by exact name or --code (see class-list).\nExample: neu-jw class-week --code DEMO_CLASS --weekday 1 --format json\n--meeting-* filters class selection; --weekday and --period filter the schedule output."
+    )]
     ClassWeek(class_week::Options),
-    /// 按教务网页筛选并分页列出班级，取得代码后再查课表
+    /// Filter and page through classes to find their timetable codes.
+    #[command(
+        after_long_help = "All filters are optional and run before pagination.\nExample: neu-jw class-list --grade 2023 --page 1 --format json\nPass the returned code to neu-jw class-week --code."
+    )]
     ClassList(class_list::ListOptions),
-    /// 查询学校校历、教学周起止日期和当前周
+    /// Show NEU teaching weeks or read the public calendar image.
+    #[command(
+        after_long_help = "Examples:\n  neu-jw calendar --today --format json\n  neu-jw calendar --term 2026-2027-2 --week 1\n  neu-jw calendar --official --date 2027-01-01\nUse --official --image FILE to run OCR offline. Red weekdays are not confirmed leave."
+    )]
     Calendar(calendar::Options),
-    /// 按教务网页条件筛选并分页列出教室
+    /// Filter and page through classrooms.
+    #[command(
+        after_long_help = "All filters are optional and run before pagination.\nExample: neu-jw room-list --campus 00 --capacity 30-60 --format json\nPass the returned code to neu-jw room-week --code."
+    )]
     RoomList(room::ListOptions),
-    /// 查询指定教室周一至周日的排课
+    /// Show the Monday-to-Sunday schedule for a selected classroom.
+    #[command(
+        after_long_help = "Choose one classroom by its exact name or --code (see room-list).\nExample: neu-jw room-week --code 000081A05 --date 2026-12-14 --format json"
+    )]
     RoomWeek(room::WeekArgs),
-    /// 按教务网页条件筛选并分页列出教师
+    /// Filter and page through teachers.
+    #[command(
+        after_long_help = "All filters are optional and run before pagination.\nExample: neu-jw teacher-list --unit 37 --scheduled yes --format json\nPass the returned staff code to neu-jw teacher-week --code."
+    )]
     TeacherList(teacher::ListOptions),
-    /// 查询指定教师周一至周日的排课
+    /// Show the Monday-to-Sunday timetable for a selected teacher.
+    #[command(
+        after_long_help = "Choose one teacher by exact name or --code (see teacher-list).\nExample: neu-jw teacher-week --code STAFF_CODE --campus 01 --format json\nOmit --campus to include every campus where NEU lists that teacher."
+    )]
     TeacherWeek(teacher::WeekArgs),
-    /// 离线读取 request 保存的原始 JSON，输出制表符分隔的表格
+    /// Read a saved request JSON response and emit a TSV table offline.
     Show {
         #[arg(value_enum)]
         query: live::Query,
@@ -69,6 +99,7 @@ enum Command {
     Portal,
     /// List frontend-backed reference endpoints and their verification status (no network).
     Catalog {
+        /// Output format. Use json for machine-readable records.
         #[arg(long, value_enum, default_value = "text")]
         format: Format,
     },
@@ -76,31 +107,40 @@ enum Command {
     Inspect {
         #[arg(value_enum)]
         kind: home::Dataset,
+        /// Read a UTF-8 JSON file; use - for standard input.
         #[arg(long, value_name = "FILE", default_value = "-", value_hint=clap::ValueHint::FilePath)]
         input: PathBuf,
+        /// Output format. Use json for machine-readable records.
         #[arg(long, value_enum, default_value = "text")]
         format: Format,
     },
     /// Convert an explicitly supplied NEU personal timetable API export to local schema v1.
     Normalize {
+        /// Read a UTF-8 JSON file; use - for standard input.
         #[arg(long, value_name = "FILE", default_value = "-", value_hint=clap::ValueHint::FilePath)]
         input: PathBuf,
+        /// Academic term identifier to record in the normalized file.
         #[arg(long, value_name = "ID")]
         term: String,
+        /// Monday of teaching week 1, verified against the source calendar.
         #[arg(long, value_name = "YYYY-MM-DD")]
         first_monday: NaiveDate,
     },
     /// Query a local, structured timetable. Use '-' to read stdin.
     Timetable {
+        /// Read a UTF-8 JSON file; use - for standard input.
         #[arg(long, value_name = "FILE", default_value = "-", value_hint=clap::ValueHint::FilePath)]
         input: PathBuf,
+        /// Show entries on one calendar date; mutually exclusive with --week.
         #[arg(long, value_name = "YYYY-MM-DD", conflicts_with = "week")]
         date: Option<NaiveDate>,
+        /// Show the numbered week in the offline file; required unless --date is set.
         #[arg(long, value_name = "N", required_unless_present = "date")]
         week: Option<u16>,
         /// Require an exact administrative class match; reject personal exports.
-        #[arg(long, value_name = "班级")]
+        #[arg(long, value_name = "CLASS")]
         class: Option<String>,
+        /// Output format. Use json for machine-readable records.
         #[arg(long, value_enum, default_value = "text")]
         format: Format,
     },

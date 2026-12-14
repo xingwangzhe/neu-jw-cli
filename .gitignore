@@ -16,3 +16,7 @@ cookies.txt
 
 /models/
 /dist/
+
+# Python packaging-script caches
+__pycache__/
+*.pyc

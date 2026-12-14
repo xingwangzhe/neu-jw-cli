@@ -5,6 +5,11 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      build_artifacts:
+        description: "Build and verify portable release artifacts without publishing a tag"
+        type: boolean
+        default: true
 
 concurrency:
   group: rust-ci-${{ github.ref }}
@@ -46,6 +51,9 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
       - uses: actions/setup-node@v6
         with:
           node-version: "24.24.0"
@@ -64,13 +72,13 @@ jobs:
       - name: Run tests
         run: cargo test --locked
       - name: Build release binary
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_artifacts)
         run: cargo build --release --locked
       - name: Assemble and smoke-test portable archive
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: python scripts/dist.py package --platform ${{ matrix.platform }}
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_artifacts)
+        run: bun scripts/dist.ts package --platform ${{ matrix.platform }}
       - uses: actions/upload-artifact@v6
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_artifacts)
         with:
           name: neu-jw-${{ matrix.platform }}
           path: dist/neu-jw-${{ matrix.platform }}.*
@@ -88,40 +96,10 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Check tag matches Cargo version
-        shell: bash
-        run: |
-          python3 - <<'PYTHON'
-          import os, re, tomllib
-          from pathlib import Path
-
-          version = tomllib.loads(Path("Cargo.toml").read_text())["package"]["version"]
-          tag = os.environ["GITHUB_REF_NAME"]
-          if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?", tag) or tag != "v" + version:
-              raise SystemExit(f"Expected v{version}, not {tag}")
-          PYTHON
-      - name: Download and verify all six bundles
-        shell: bash
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.5"
+      - name: Verify and publish all six bundles
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern 'neu-jw-*' --dir downloads
-          mkdir release
-          for platform in linux-x64 linux-arm64 macos-x64 macos-arm64 windows-x64 windows-arm64; do
-            ext=tar.gz
-            [[ "$platform" != windows-* ]] || ext=zip
-            name="neu-jw-${platform}.${ext}"
-            dir="downloads/neu-jw-${platform}"
-            (cd "$dir" && sha256sum --check --strict "${name}.sha256")
-            cp "$dir/$name" "$dir/$name.sha256" release/
-          done
-      - name: Publish release and checksums
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          flags=(--verify-tag --generate-notes)
-          [[ "$GITHUB_REF_NAME" != *-* ]] || flags+=(--prerelease)
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" "${flags[@]}" release/*
+        run: bun scripts/dist.ts release

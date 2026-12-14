@@ -8,7 +8,7 @@
 
 如果 Releases 还没有对应归档，只有开发环境才能按下文从源码构建；普通用户应等待对应发布包。
 
-确认与发布的 SHA-256 一致，再解压。保留整个目录，尤其是 `models/`、`runtime/` 和 `neu-jw.bundle`。归档自带 Node.js、同步扩展和 OCR 模型。Windows PowerShell 把示例中的 `./neu-jw` 换成 `.\neu-jw.exe`。
+确认与发布的 SHA-256 一致，再解压。保留整个目录，尤其是 `models/`、`runtime/` 和 `neu-jw.bundle`。归档自带 Node.js 和 OCR 模型。Windows PowerShell 把示例中的 `./neu-jw` 换成 `.\neu-jw.exe`。
 
 ```sh
 ./neu-jw --help
@@ -18,32 +18,34 @@
 ./neu-jw status
 ```
 
-个人教务数据需要学校账号和配套同步扩展。公开校历和内置作息不要求登录。AI Agent 也需要本机终端与文件权限；网页聊天不能代替本机运行。
+个人教务数据需要学校账号和已安装的兼容浏览器。公开校历和内置作息不要求登录。AI Agent 也需要本机终端与文件权限；网页聊天不能代替本机运行。
 
 未签名或未公证的测试包可能出现 [Windows SmartScreen](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation) 或 [macOS Gatekeeper](https://support.apple.com/en-us/102445) 提示。不要关闭系统保护；普通用户优先使用签名版。
 
-## 同步已有教务会话
+## 默认浏览器与登录
 
-1. 在已经登录教务的日常浏览器中安装归档里的 `browser-extension/`。Chrome、Edge 等打开浏览器的扩展管理页，启用开发者模式，再选择「加载已解压的扩展」。Firefox 用 `about:debugging` →「此 Firefox」→「临时载入附加组件」，选择 `manifest.json`；重启 Firefox 后需重新加载。
-2. 执行 `neu-jw login`。CLI 按系统 HTTPS 默认应用打开本机同步页。点击扩展图标，选择「同步当前教务会话」。使用 Firefox 容器时，确保同步页与教务登录页在同一容器中。
-3. 终端提示已验证并保存后，用 `neu-jw status` 检查。退出 CLI 会话用 `neu-jw logout`。
+执行 `neu-jw login`。CLI 按系统 HTTPS 应用打开临时专用窗口；在窗口里登录学校即可，不用装插件、Playwright 或浏览器驱动。为保护隐私，CLI 默认不读取日常浏览器的 Cookie 数据库，也不会复用其登录态。登录完成后运行 `neu-jw status` 检查。
 
-| 平台 | 默认浏览器来源 | 同步条件 |
+| 平台 | 默认浏览器来源 | 登录支持 |
 | --- | --- | --- |
-| Linux | 桌面 HTTPS 处理程序，找不到时查默认 Web 浏览器 | 支持 Chrome、Edge 等 Chromium 浏览器与 Firefox；包装成启动器的浏览器可能需显式给出可执行文件。 |
-| macOS | 系统 HTTPS 应用 | 支持 Chromium 浏览器与 Firefox；没有 Safari 扩展，暂不支持 Safari 同步。 |
-| Windows | 当前用户的 HTTPS 应用关联或系统注册的 HTTPS 处理程序 | 支持 Chrome、Edge 等 Chromium 浏览器和 Firefox。 |
+| Linux | 桌面 HTTPS 处理程序，找不到时查默认 Web 浏览器 | Chrome、Edge、Chromium 和 Firefox。Snap、Flatpak 的某些包装器不开放临时配置目录，遇到报错可用另一种已安装浏览器。 |
+| macOS | 系统 HTTPS 应用 | Chrome、Edge、Chromium 和 Firefox。Safari 默认时，用随包的原生 WebKit 专用窗口，无需另装浏览器。 |
+| Windows | 当前用户的 HTTPS 应用关联或系统注册的 HTTPS 处理程序 | Edge、Chrome、Chromium 和 Firefox。不需要另装 PowerShell；程序使用 Windows 系统组件保存会话。 |
 
-可用 `neu-jw login --browser-path "<浏览器可执行文件绝对路径>"` 选已安装相同扩展的浏览器，不改变系统默认设置。加 `--browser-info` 只诊断选择，不打开浏览器，不加载浏览器自动化库。
+`neu-jw login --browser-info` 只诊断，不打开窗口。用 `neu-jw login --browser-path "<浏览器可执行文件绝对路径>"` 可以改用另一款已安装的浏览器，不影响系统默认设置。
+
+Chromium 系使用浏览器子进程的私有管道。Firefox 用浏览器自带的 WebDriver BiDi，仅在此次独立进程中打开临时本机回环连接。程序不会连接已经运行的日常浏览器。
 
 ## 从源码构建
 
-需 Rust、Node.js 24+、Python 3.11+。在仓库目录运行：
+需 Rust、Node.js 24+、Bun 1.4.5+。在仓库目录运行：
 
 ```sh
-python3 scripts/dist.py models
+bun scripts/dist.ts models
 cargo test --locked
 cargo build --release --locked
 ```
 
-可执行文件位于 `target/release`。需要独立归档时，在目标平台运行 `python3 scripts/dist.py package --platform <平台>`，如 `linux-x64`。支持的平台见 [CI 配置](https://github.com/xingwangzhe/neu-jw-cli/blob/main/.github/workflows/portable-binaries.yml)。运行 `cargo test --locked help_gate` 可单独检查帮助门禁。
+如果在 macOS 上从源码使用 Safari 分支，先运行 `bun scripts/dist.ts macos-helper` 构建原生组件。发布包已带该组件。
+
+可执行文件位于 `target/release`。需要独立归档时，在目标平台运行 `bun scripts/dist.ts package --platform <平台>`，如 `linux-x64`。支持的平台见 [CI 配置](https://github.com/xingwangzhe/neu-jw-cli/blob/main/.github/workflows/portable-binaries.yml)。运行 `cargo test --locked help_gate` 可单独检查帮助门禁。

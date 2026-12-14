@@ -1,11 +1,10 @@
 // This app owns its isolated sign-in context. Never attach to the user's browser.
-import { chromium, request } from "playwright-core";
 import { mkdir, lstat, rename, unlink, readFile, writeFile, open, access, stat, mkdtemp, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, isAbsolute, basename, delimiter } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
-import { createServer } from "node:net";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createServer } from "node:http";
 import { constants as fsConstants } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -17,7 +16,7 @@ const root = process.env.XDG_STATE_HOME || (windows
 const dir = join(root, "neu-jw");
 const file = join(dir, windows ? "login.dpapi" : "login.json");
 const site = "https://jwxt.neu.edu.cn";
-const portal = site + "/jwapp/sys/homeapp/home/index.html?av=&contextPath=/jwapp#/";
+const portal = site + "/jwapp/sys/homeapp/home/index.html";
 const probe = {path:"/jwapp/sys/pyfagl/modules/pyfacxcd/pyfacdxxcx.do", method:"POST",
   params:[["querySetting","[]"],["pageSize","10"],["pageNumber","1"]]};
 const fail = message => {throw new UserError(message)};
@@ -47,38 +46,164 @@ function dpapi(input, seal) {
   if (result.status !== 0 || !result.stdout?.trim()) fail("Windows DPAPI 无法处理登录状态，请重新登录");
   return Buffer.from(result.stdout.trim(),"base64");
 }
-async function query(api, {path,method,params}) {
-  const dictionaryMethod = new Map([
+const dictionaryMethods = new Map([
     ["/jwapp/code/83a986fc-e677-400e-99a4-c7bb39c2ca35.do", "POST"],
     ["/jwapp/code/f16d9776-48f4-44a5-a536-e569f574b5d4.do", "POST"],
     ["/jwapp/code/97dee530-5ccd-4e37-ad15-e2ee05f7cd0a.do", "GET"],
-  ]).get(path);
-  const modulePath = /^\/jwapp\/sys\/[a-zA-Z0-9_/]+\.do$/.test(path);
+]);
+const maxQueryBytes = 1024 * 1024;
+const maxResponseBytes = 32 * 1024 * 1024;
+
+// Native Fetch supplies the per-process connection pool. Only requests to the
+// exact HTTPS origin can receive the session, including after a Set-Cookie.
+async function queryBytes(state, {path,method,params}, fetchRequest=fetch) {
+  const dictionaryMethod = dictionaryMethods.get(path);
+  const modulePath = typeof path==="string" && /^\/jwapp\/sys\/[a-zA-Z0-9_/]+\.do$/.test(path);
   if (!(modulePath && ["GET","POST"].includes(method)) && !(dictionaryMethod === method && dictionaryMethod && params.length === 0))
     fail("查询参数错误");
-  const values=Object.fromEntries(params);
-  const response=await api.fetch(site+path, {
-    method, timeout:25000, maxRedirects:0,
-    headers:dictionaryMethod
+  const url=new URL(path,site);
+  const fields=new URLSearchParams(params);
+  const headers=dictionaryMethod
       ? {Accept:"application/json, text/javascript, */*; q=0.01",
          "Content-Type":"application/x-www-form-urlencoded; charset=UTF-8",
          Referer:site+"/jwapp/sys/kxjas/*default/index.do","X-Requested-With":"XMLHttpRequest"}
-      : {Accept:"application/json","X-Requested-With":"XMLHttpRequest","Fetch-Api":"true"},
-    ...(method==="POST"?{form:values}:{params:values})
+      : {Accept:"application/json","X-Requested-With":"XMLHttpRequest","Fetch-Api":"true"};
+  const cookie=cookieHeader(state,url.pathname);
+  if(cookie) headers.Cookie=cookie;
+  if(method==="GET") url.search=fields.toString();
+  const response=await fetchRequest(url,{
+    method,headers,redirect:"manual",signal:AbortSignal.timeout(25000),
+    ...(method==="POST"?{body:fields}:{})
   });
-  const status=response.status();
-  if ((status>=300&&status<400)||status===401||response.headers()["content-type"]?.includes("text/html"))
-    fail("需要重新登录，请运行 neu-jw login");
-  if (status!==200) fail("学校返回 HTTP "+status);
-  if ((await response.body()).length>33554432) fail("响应超过 32 MiB");
-  const data=await response.json();
+  const status=response.status;
+  if ((status>=300&&status<400)||status===401||response.headers.get("content-type")?.includes("text/html")){
+    await response.body?.cancel();
+    fail("需要重新同步登录态，请运行 neu-jw login");
+  }
+  if(status!==200||!response.body) {
+    await response.body?.cancel();
+    fail("学校返回 HTTP "+status);
+  }
+  if(Number(response.headers.get("content-length"))>maxResponseBytes){
+    await response.body.cancel();
+    fail("响应超过 32 MiB");
+  }
+  updateCookies(state,url.pathname,response.headers.getSetCookie());
+  return boundedBytes(response.body,maxResponseBytes,"响应超过 32 MiB");
+}
+
+async function boundedBytes(stream,limit,error){
+  let size=0;
+  const chunks=[];
+  for await(const chunk of stream){
+    size+=chunk.length;
+    if(size>limit)fail(error);
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks,size);
+}
+
+const domain="jwxt.neu.edu.cn";
+const cookieName=/^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,256}$/u;
+function sanitizeCookies(cookies){
+  if(!Array.isArray(cookies))fail("没有收到教务 Cookie 列表");
+  return cookies.filter(c=>c&&typeof c.domain==="string"&&c.domain.replace(/^\./u,"")===domain
+    &&typeof c.name==="string"&&cookieName.test(c.name)
+    &&typeof c.value==="string"&&/^[\x21-\x3a\x3c-\x7e]{0,4096}$/u.test(c.value)
+    &&typeof c.path==="string"&&c.path.startsWith("/")&&c.path.length<=1024
+    &&(c.expires===-1||Number.isFinite(c.expires)))
+    .map(c=>({domain,name:c.name,value:c.value,path:c.path,expires:c.expires}));
+}
+function updateCookies(state,path,setCookies){
+  for(const row of setCookies){
+    const [pair,...pieces]=row.split(";");
+    const i=pair.indexOf("=");
+    if(i<=0)continue;
+    const attrs=new Map(pieces.map(a=>a.trim().split(/=(.*)/su,2)).map(([k,v])=>[k.toLowerCase(),v]));
+    const chosenPath=attrs.get("path");
+    const maxAge=attrs.get("max-age");
+    const expires=attrs.get("expires");
+    const date=expires?Date.parse(expires):NaN;
+    const cookie={
+      name:pair.slice(0,i).trim(),value:pair.slice(i+1).trim(),domain:(attrs.get("domain")||domain).toLowerCase(),
+      path:chosenPath?.startsWith("/")?chosenPath:(path.slice(0,path.lastIndexOf("/"))||"/"),
+      expires:maxAge&&/^-?\d{1,10}$/u.test(maxAge)
+        ? Math.floor(Date.now()/1000)+Number(maxAge)
+        : Number.isFinite(date)?Math.floor(date/1000):-1,
+    };
+    const [accepted]=sanitizeCookies([cookie]);
+    if(!accepted)continue;
+    state.cookies=state.cookies.filter(c=>c.name!==accepted.name||c.path!==accepted.path);
+    if(accepted.expires===-1||accepted.expires>Date.now()/1000)state.cookies.push(accepted);
+  }
+}
+async function query(api, spec) {
+  let data;
+  try { data=JSON.parse(await queryBytes(api,spec)); }
+  catch(e) {
+    if(e instanceof SyntaxError) fail("教务响应不是 JSON");
+    throw e;
+  }
   if(data?.code==="401") fail("登录已失效，请运行 neu-jw login");
   if(data?.code==="403") fail("当前身份没有该查询权限");
   if(data?.code!=="0"||data.datas==null) fail("教务响应不符合预期，未确认登录状态");
   return data;
 }
 
-const attachmentLimit = 32 * 1024 * 1024;
+// Private subprocess framing. Four-byte big-endian lengths precede raw bytes;
+// the response length high bit denotes an error rather than school JSON.
+async function* readQueryFrames(stream) {
+  const header=Buffer.alloc(4);
+  let headerUsed=0;
+  let payload;
+  let used=0;
+  for await(const chunk of stream){
+    let offset=0;
+    while(offset<chunk.length){
+      if(!payload){
+        const n=Math.min(4-headerUsed,chunk.length-offset);
+        chunk.copy(header,headerUsed,offset,offset+n);
+        offset+=n;
+        headerUsed+=n;
+        if(headerUsed<4) continue;
+        const len=header.readUInt32BE();
+        if(len===0||len>maxQueryBytes)fail("查询帧长度无效");
+        payload=Buffer.allocUnsafe(len);
+        used=0;
+        headerUsed=0;
+      }
+      const n=Math.min(payload.length-used,chunk.length-offset);
+      chunk.copy(payload,used,offset,offset+n);
+      used+=n;
+      offset+=n;
+      if(used===payload.length){
+        yield payload;
+        payload=undefined;
+      }
+    }
+  }
+  if(headerUsed||payload) fail("查询帧不完整");
+}
+function writeStdout(buf){
+  return new Promise((resolve,reject)=>process.stdout.write(buf,err=>err?reject(err):resolve()));
+}
+async function serveRequests(api){
+  const header=Buffer.alloc(4);
+  for await(const payload of readQueryFrames(process.stdin)){
+    let result;
+    let error=false;
+    try {result=await queryBytes(api,JSON.parse(payload));}
+    catch(e){
+      error=true;
+      result=Buffer.from(e instanceof UserError?e.message:"教务请求失败，请检查网络和登录状态");
+    }
+    header.writeUInt32BE(result.length+(error?0x80000000:0));
+    await writeStdout(header);
+    await writeStdout(result);
+  }
+}
+
+const attachmentLimit = maxResponseBytes;
 const maxAttachmentCount = 64;
 const safeId = /^[A-Za-z0-9_-]{1,160}$/u;
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -88,7 +213,7 @@ async function readStdinJson() {
   const chunks=[];
   for await (const chunk of process.stdin) {
     size+=chunk.length;
-    if (size>1024*1024) fail("查询参数超过 1 MiB");
+    if (size>maxQueryBytes) fail("查询参数超过 1 MiB");
     chunks.push(chunk);
   }
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
@@ -234,7 +359,7 @@ function desktopExecutable(desktop) {
 function browserType(executable,desktopId="") {
   const app=basename(executable).toLowerCase().replace(/\.exe$/u,"");
   const id=desktopId.toLowerCase();
-  if (/^(firefox(?:-bin|-esr|-developer-edition)?|librewolf|waterfox|zen(?:-bin)?)$/u.test(app)||/^firefox(?:_firefox)?\.desktop$/u.test(id))return "firefox";
+  if (/^(firefox(?:-bin|-esr|[ -]developer[ -]edition)?|librewolf|waterfox|zen(?:-bin)?)$/u.test(app)||/^firefox(?:_firefox)?\.desktop$/u.test(id))return "firefox";
   if (app==="safari"||app==="safari technology preview")return "safari";
   if (/^(google[ -]chrome(?:[ -](?:stable|beta|unstable|canary|dev))?|chrome(?: for testing)?|chromium(?:-browser)?|msedge|microsoft edge(?: beta| dev| canary)?|microsoft-edge(?:-stable|-beta|-dev)?|brave(?: browser|-browser|-browser-stable)?|vivaldi(?:-stable|-snapshot)?|opera|arc)$/u.test(app))return "chromium";
   return null;
@@ -268,7 +393,7 @@ async function systemBrowser(){
       const path=await resolveExecutable(exe);
       const family=path&&browserType(path,desktop);
       if(path&&family)return {path,family,source:"linux-https-handler"};
-      fail("已找到 Linux 的默认浏览器，但这个启动方式不支持隔离登录；可用 --browser-path 指定已安装的浏览器");
+      fail("已找到 Linux 的默认浏览器，但这个启动方式不支持会话同步；可用 --browser-path 指定已安装的浏览器");
     }
     fail("找不到 Linux 默认浏览器的启动项；可用 --browser-path 指定浏览器");
   }
@@ -307,104 +432,151 @@ async function selectedBrowser(override) {
   return {path,family,source:"explicit-path"};
 }
 
-async function freeLoopbackPort() {
-  const server=createServer();
-  return new Promise((resolve,reject)=>{
-    server.once("error",reject);
+async function verifyAndSave(cookies) {
+  const state={origins:[],cookies:sanitizeCookies(cookies)};
+  if(!state.cookies.length)fail("默认浏览器没有已登录的教务会话");
+  await query(state,probe);
+  const bytes=Buffer.from(JSON.stringify(state));
+  await atomicFile(dir,basename(file),windows?dpapi(bytes,true):bytes);
+  console.log("已验证并保存默认浏览器当前的教务登录态。");
+}
+
+const messagePage=`<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<title>同步 NEU 教务登录</title><h1>同步 NEU 教务登录</h1>
+<p>打开本浏览器的「NEU 教务登录同步」扩展，点击「同步当前教务会话」。</p>
+<p>如果还没登录，在 <a href="${portal}" target="_blank" rel="noopener noreferrer">学校教务系统</a> 登录后，再回到本页。</p>
+<p>窗口只在本机打开，不会读取密码或其他网站的 Cookie。</p></html>`;
+const extensionOrigin=/^(?:chrome-extension:\/\/[a-p]{32}|moz-extension:\/\/[0-9a-f-]{36})$/u;
+async function serveSessionImport(save,opened){
+  const secret=randomBytes(32);
+  let timer;
+  let importing=false;
+  let finished=false;
+  let port;
+  await new Promise((resolve,reject)=>{
+    const finish=err=>{
+      if(finished)return;
+      finished=true;
+      clearTimeout(timer);
+      server.close();
+      if(err)reject(err);else resolve();
+    };
+    const server=createServer(async (req,res)=>{
+      const respond=(status,body="",headers={})=>{
+        res.writeHead(status,{"Cache-Control":"no-store","Referrer-Policy":"no-referrer",
+          "X-Content-Type-Options":"nosniff",...headers});
+        res.end(body);
+      };
+      if(req.headers.host!==`127.0.0.1:${port}`)return respond(404);
+      if(req.method==="GET"&&req.url==="/")
+        return respond(200,messagePage,{"Content-Type":"text/html; charset=utf-8",
+          "Content-Security-Policy":"default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"});
+      const origin=req.headers.origin;
+      if(req.url!=="/session"||typeof origin!=="string"||!extensionOrigin.test(origin))return respond(404);
+      const cors={"Access-Control-Allow-Origin":origin,"Vary":"Origin"};
+      if(req.method==="OPTIONS")return respond(204,"",{...cors,"Access-Control-Allow-Methods":"POST",
+        "Access-Control-Allow-Headers":"authorization,content-type"});
+      const token=/^Bearer ([a-f0-9]{64})$/u.exec(req.headers.authorization||"")?.[1];
+      if(req.method!=="POST"||!token||!timingSafeEqual(Buffer.from(token,"hex"),secret))
+        return respond(403,"同步授权无效",cors);
+      if(finished||importing)return respond(409,"正在验证会话",cors);
+      importing=true;
+      try{
+        const data=JSON.parse(await boundedBytes(req,65536,"同步会话超出大小限制"));
+        await save(sanitizeCookies(data.cookies));
+        respond(200,"教务登录态已同步",cors);
+        finish();
+      }catch(e){
+        respond(400,e instanceof UserError?e.message:"同步失败；请检查浏览器登录状态",cors);
+      }finally{importing=false;}
+    });
+    server.requestTimeout=30000;
+    server.headersTimeout=10000;
+    server.keepAliveTimeout=1000;
+    server.once("error",finish);
     server.listen(0,"127.0.0.1",()=>{
-      const port=server.address().port;
-      server.close(err=>err?reject(err):resolve(port));
+      port=server.address().port;
+      const url=`http://127.0.0.1:${port}/#neu-jw=${secret.toString("hex")}`;
+      timer=setTimeout(()=>finish(new UserError("等待浏览器同步超时")),180000);
+      Promise.resolve().then(()=>opened(url)).catch(finish);
     });
   });
 }
 
-async function webDriverState(browser) {
-  const safari=browser.family==="safari";
-  const preview=safari&&browser.path.includes("Safari Technology Preview.app");
-  const driver=safari
-    ? (preview?join(browser.path.split("/Contents/")[0],"Contents","MacOS","safaridriver"):"/usr/bin/safaridriver")
-    : await resolveExecutable(windows?"geckodriver.exe":"geckodriver");
-  if(!driver)fail("Firefox 登录需要将 Mozilla geckodriver 安装到 PATH");
-  const port=await freeLoopbackPort();
-  const args=safari?["--port",String(port)]:["--host","127.0.0.1","--port",String(port)];
-  const child=spawn(driver,args,{windowsHide:true,stdio:"ignore"});
-  let startError=null;
-  child.on("error",e=>{startError=e;});
-  const local=`http://127.0.0.1:${port}`;
-  let session;
-  const webdriver=async(path,method="GET",payload,timeout=6000)=>{
-    const res=await fetch(local+path,{method,redirect:"error",signal:AbortSignal.timeout(timeout),
-      ...(payload===undefined?{}:{headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)})});
-    const body=await res.json();
-    if(!res.ok||body?.value?.error)throw Error("WebDriver command failed");
-    return body.value;
-  };
-  try {
-    let ready=false;
-    for(let i=0;i<60&&!ready;i++){
-      if(startError||child.exitCode!==null)break;
-      ready=await webdriver("/status","GET",undefined,750).then(v=>v?.ready!==false).catch(()=>false);
-      if(!ready)await sleep(200);
-    }
-    if(!ready)fail(safari?"Safari 无法启动自动化；请先启用远程自动化":"Firefox geckodriver 未启动");
-    const alwaysMatch=safari?{browserName:preview?"Safari Technology Preview":"safari"}:
-      {browserName:"firefox","moz:firefoxOptions":{binary:browser.path}};
-    try{session=(await webdriver("/session","POST",{capabilities:{alwaysMatch}},45000))?.sessionId;}catch{
-      fail(safari?"Safari 无法创建隔离窗口；请检查「允许远程自动化」":"Firefox 无法创建隔离窗口；请检查 Firefox 与 geckodriver 是否匹配");
-    }
-    if(typeof session!=="string"||!safeId.test(session))fail("浏览器驱动未提供有效的会话");
-    await webdriver(`/session/${session}/timeouts`,"POST",{pageLoad:30000});
-    await webdriver(`/session/${session}/url`,"POST",{url:portal},35000);
-    const deadline=Date.now()+300000;
-    while(Date.now()<deadline){
-      const url=await webdriver(`/session/${session}/url`);
-      if(typeof url==="string"&&new URL(url).origin===site){
-        const ready=await webdriver(`/session/${session}/execute/sync`,"POST",{
-          script:"return Boolean(document.body && document.body.innerText.includes('我的应用'));",args:[]});
-        if(ready){
-          const cookies=await webdriver(`/session/${session}/cookie`);
-          if(!Array.isArray(cookies))fail("浏览器未返回会话 Cookie");
-          return {origins:[],cookies:cookies.map(c=>({
-            name:c.name,value:c.value,domain:c.domain,path:c.path||"/",
-            expires:c.expiry??-1,httpOnly:Boolean(c.httpOnly),secure:Boolean(c.secure),
-            sameSite:["Strict","Lax","None"].includes(c.sameSite)?c.sameSite:"Lax"
-          }))};
-        }
-      }
-      await sleep(700);
-    }
-    fail("等待学校登录超时，请完成统一认证后再试");
-  }finally{
-    if(typeof session==="string"&&safeId.test(session))
-      await webdriver(`/session/${session}`,"DELETE",undefined,4000).catch(()=>{});
-    child.kill();
-  }
-}
-
-async function verifyAndSave(state) {
-  // Keep the school's application session only; no SSO cookies or browser local storage.
-  state.cookies=state.cookies.filter(c=>typeof c.domain==="string"&&c.domain.replace(/^\./u,"")==="jwxt.neu.edu.cn");
-  state.origins=[];
-  const independent=await request.newContext({storageState:state});
-  try {await query(independent,probe)} finally {await independent.dispose()}
-  const bytes=Buffer.from(JSON.stringify(state));
-  await atomicFile(dir,basename(file),windows?dpapi(bytes,true):bytes);
-  console.log("已验证独立查询并保存教务登录态。");
-}
-
 async function signIn(browser){
-  console.error("请在专用窗口自行完成学校登录，看到终端成功提示前请勿关窗。");
-  if(browser.family!=="chromium") return verifyAndSave(await webDriverState(browser));
-  const launch=await chromium.launch({executablePath:browser.path,headless:false,chromiumSandbox:true,timeout:20000})
-    .catch(()=>fail("无法启动浏览器的隔离会话；请确认浏览器、桌面会话和系统沙箱可用"));
-  try {
-    const context=await launch.newContext();
-    const page=await context.newPage();
-    await page.goto(portal,{waitUntil:"commit",timeout:30000});
-    await page.getByText("我的应用",{exact:true}).first().waitFor({state:"visible",timeout:300000});
-    if(new URL(page.url()).origin!==site) fail("未返回学校教务门户");
-    await verifyAndSave(await context.request.storageState());
-  } finally {await launch.close()}
+  if(browser.family==="safari")fail("Safari 当前不能读取已有会话；请用 --browser-path 指定已安装同步扩展的浏览器");
+  await serveSessionImport(verifyAndSave,url=>new Promise((resolve,reject)=>{
+    const child=spawn(browser.path,[url],{stdio:"ignore",windowsHide:false});
+    child.once("error",()=>reject(new UserError("无法打开默认浏览器")));
+    child.once("spawn",()=>{
+      child.unref();
+      console.error("在默认浏览器的同步页点击「NEU 教务登录同步」扩展。");
+      resolve();
+    });
+  }));
+}
+
+async function transportSelfTest(){
+  const baseCookie={name:"DEMO",value:"fixture",path:"/jwapp",expires:-1};
+  const cookies=[
+    {...baseCookie,domain:"jwxt.neu.edu.cn"},
+    {...baseCookie,domain:"neu.edu.cn"},
+    {...baseCookie,domain:"example.org"},
+  ];
+  let saved=0;
+  let assertion;
+  let done;
+  const clientDone=new Promise(resolve=>{done=resolve;});
+  const served=serveSessionImport(async result=>{
+    if(result.length!==1||result[0].value!=="fixture")fail("同步数据超出教务域");
+    saved++;
+  },async raw=>{
+    const url=new URL(raw);
+    const token=url.hash.slice("#neu-jw=".length);
+    url.pathname="/session";
+    url.hash="";
+    const body=JSON.stringify({cookies});
+    const goodOrigin="chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const req=(origin,t)=>fetch(url,{method:"POST",headers:{
+      Origin:origin,Authorization:"Bearer "+t,"Content-Type":"application/json"
+    },body});
+    const invalidOrigin=await req("https://example.org",token);
+    const invalidToken=await req(goodOrigin,"0".repeat(64));
+    const accepted=await req(goodOrigin,token);
+    assertion=invalidOrigin.status===404&&invalidToken.status===403&&accepted.status===200;
+    await Promise.all([invalidOrigin,invalidToken,accepted].map(r=>r.text()));
+    done();
+  });
+  await Promise.all([served,clientDone]);
+  if(saved!==1||!assertion)fail("登录同步安全检查失败");
+  const state={cookies:sanitizeCookies(cookies)};
+  const spec={path:"/jwapp/sys/demo/list.do",method:"POST",params:[["A","例 &"]]};
+  const body=await queryBytes(state,spec,async (url,init)=>{
+    if(url.origin!==site||init.redirect!=="manual"||init.headers.Cookie!=="DEMO=fixture"
+      ||init.body.toString()!=="A=%E4%BE%8B+%26")fail("教务请求边界自检失败");
+    return new Response('{"code":"0","datas":{"demo":9007199254740993}}',{
+      headers:{"Content-Type":"application/json","Set-Cookie":"DEMO=renewed; Path=/jwapp; Secure"}
+    });
+  });
+  if(!body.includes("9007199254740993")||cookieHeader(state,"/jwapp/demo")!=="DEMO=renewed"
+    ||cookieHeader(state,"/other"))fail("教务响应或 Cookie 路径约束自检失败");
+}
+
+async function framingSelfTest(){
+  async function* chunks(){
+    yield Buffer.from([0,0]);
+    yield Buffer.from([0,3,0x61]);
+    yield Buffer.from([0x62,0x63,0,0,0,1,0x64]);
+  }
+  const frames=[];
+  for await(const bytes of readQueryFrames(chunks()))frames.push(bytes.toString());
+  if(frames.join(",")!=="abc,d")fail("查询分帧自检失败");
+  for(const bad of [Buffer.from([0,0,0,0]),Buffer.from([0,0,0,2,1]),Buffer.from([0,16,0,1])]){
+    let rejected=false;
+    try {for await(const _ of readQueryFrames([bad])) {}}
+    catch(e){if(!(e instanceof UserError))throw e; rejected=true;}
+    if(!rejected)fail("查询分帧未拒绝无效长度");
+  }
 }
 
 async function browserSelfTest(){
@@ -433,6 +605,8 @@ async function main(){
   const mode=process.argv[2];
   if(mode==="runtime-self-test"){
     await browserSelfTest();
+    await framingSelfTest();
+    await transportSelfTest();
     if(windows){
       const probe=Buffer.from("neu-jw-runtime-smoke");
       const sealed=dpapi(probe,true);
@@ -455,20 +629,21 @@ async function main(){
     return;
   }
   const bytes=await readFile(file);
-  const state=JSON.parse((windows?dpapi(bytes,false):bytes).toString("utf8"));
-  const api=await request.newContext({storageState:state});
-  try {
+  const saved=JSON.parse((windows?dpapi(bytes,false):bytes).toString("utf8"));
+  const state={cookies:sanitizeCookies(saved.cookies)};
+  {
     if(mode==="status"){
-      await query(api,probe);
+      await query(state,probe);
       console.log("教务登录态有效，已验证培养方案列表查询。");
     } else if(mode==="request"){
-      const data=await query(api,await readStdinJson());
-      process.stdout.write(JSON.stringify(data));
+      await writeStdout(await queryBytes(state,await readStdinJson()));
+    } else if(mode==="request-worker"){
+      await serveRequests(state);
     } else if(mode==="message-attachments"){
-      const data=await messageAttachments(api,state,await readStdinJson());
+      const data=await messageAttachments(state,state,await readStdinJson());
       process.stdout.write(JSON.stringify(data));
     } else fail("未知操作");
-  } finally {await api.dispose()}
+  }
 }
 main().catch(e=>{
   console.error(e instanceof UserError?e.message:e.code==="ENOENT"?"没有本地登录态，请先运行 neu-jw login":

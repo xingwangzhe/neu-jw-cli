@@ -68,8 +68,7 @@ def package(platform):
             raise RuntimeError(f"Node runtime is {node_arch}; expected {platform}")
         shutil.copy2(node, runtime / f"node{SUFFIX}")
         shutil.copy2(ROOT / "login.mjs", runtime)
-        shutil.copytree(ROOT / "node_modules" / "playwright-core",
-                        runtime / "node_modules" / "playwright-core")
+        shutil.copytree(ROOT / "browser-extension", stage / "browser-extension")
         model_dir = stage / "models"
         model_dir.mkdir()
         for asset in MODEL_HASHES:

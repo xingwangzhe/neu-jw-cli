@@ -74,12 +74,12 @@ pub(super) struct ListOptions {
 }
 
 #[derive(Clone)]
-struct PeriodRange {
-    min: Option<u8>,
-    max: Option<u8>,
+pub(super) struct PeriodRange {
+    pub(super) min: Option<u8>,
+    pub(super) max: Option<u8>,
 }
 
-fn parse_range(s: &str) -> Result<PeriodRange, &'static str> {
+pub(super) fn parse_range(s: &str) -> Result<PeriodRange, &'static str> {
     let (a, b) = s.split_once('-').unwrap_or((s, s));
     let endpoint = |s: &str| {
         if s.is_empty() {
@@ -99,7 +99,7 @@ fn parse_range(s: &str) -> Result<PeriodRange, &'static str> {
     Ok(PeriodRange { min, max })
 }
 
-fn nonempty(s: &str) -> Result<String, &'static str> {
+pub(super) fn nonempty(s: &str) -> Result<String, &'static str> {
     let s = s.trim();
     if s.is_empty() || s.chars().count() > 200 || s.chars().any(char::is_control) {
         return Err("请输入 1–200 个有效字符");
@@ -107,7 +107,7 @@ fn nonempty(s: &str) -> Result<String, &'static str> {
     Ok(s.to_owned())
 }
 
-fn code(s: &str) -> Result<String, &'static str> {
+pub(super) fn code(s: &str) -> Result<String, &'static str> {
     super::class_week::official_code(s)
         .then(|| s.to_owned())
         .ok_or("请填写教务系统显示的代码")
@@ -173,11 +173,17 @@ pub(super) fn term(
     Ok(code(&value)?)
 }
 
-fn setting(name: &str, caption: &str, builders: &str, builder: &str, value: &str) -> Value {
+pub(super) fn setting(
+    name: &str,
+    caption: &str,
+    builders: &str,
+    builder: &str,
+    value: &str,
+) -> Value {
     json!({"name":name,"caption":caption,"builderList":builders,"builder":builder,"value":value,"linkOpt":"AND"})
 }
 
-fn join<T: ToString>(values: &[T]) -> String {
+pub(super) fn join<T: ToString>(values: &[T]) -> String {
     values
         .iter()
         .map(ToString::to_string)

@@ -7,7 +7,7 @@ use std::{
     collections::BTreeMap,
     error::Error,
     io::Write,
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -22,12 +22,22 @@ pub(super) struct Options {
     /// 学校显示的班级代码（替代班名）
     #[arg(long, value_name = "代码")]
     code: Option<String>,
-    /// 指定该周中的任意日期（北京时间）；默认今天
-    #[arg(long)]
-    date: Option<NaiveDate>,
     /// 学校学期代码；默认由教务系统查询
     #[arg(long)]
     term: Option<String>,
+    #[command(flatten)]
+    filters: class_list::Filters,
+    #[command(flatten)]
+    week: WeekOptions,
+    #[arg(long)]
+    session_file: Option<PathBuf>,
+}
+
+#[derive(Args)]
+pub(super) struct WeekOptions {
+    /// 指定该周中的任意日期（北京时间）；默认今天
+    #[arg(long)]
+    date: Option<NaiveDate>,
     /// 只看指定星期：周一=1，周日=7
     #[arg(long, value_parser = clap::value_parser!(u8).range(1..=7))]
     weekday: Option<u8>,
@@ -36,10 +46,6 @@ pub(super) struct Options {
     period: Option<String>,
     #[arg(long, value_enum, default_value = "text")]
     format: Format,
-    #[command(flatten)]
-    filters: class_list::Filters,
-    #[arg(long)]
-    session_file: Option<PathBuf>,
 }
 
 pub(super) enum Action {
@@ -47,7 +53,23 @@ pub(super) enum Action {
     Weeks,
     Types,
     Lookup,
+    RoomLookup,
+    TeacherLookup,
+    TeacherCampuses,
     Detail,
+}
+
+pub(super) enum Scope {
+    Class,
+    Room,
+    Teacher,
+}
+
+pub(super) struct Target<'a> {
+    pub scope: Scope,
+    pub code: &'a str,
+    pub name: &'a str,
+    pub campuses: &'a [&'a str],
 }
 
 #[derive(Deserialize)]
@@ -179,7 +201,7 @@ pub(super) fn official_code(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-pub(super) fn run(options: Options, mut output: impl Write) -> Result<(), Box<dyn Error>> {
+pub(super) fn run(options: Options, output: impl Write) -> Result<(), Box<dyn Error>> {
     let name = options.name.or(options.class);
     let name = name.as_deref().map(str::trim);
     let code = options.code.as_deref();
@@ -210,6 +232,50 @@ pub(super) fn run(options: Options, mut output: impl Write) -> Result<(), Box<dy
     {
         return Err("班级列表与指定身份不符，或结果不唯一。请用 class-list 核对".into());
     }
+    render_week(
+        Target {
+            scope: Scope::Class,
+            code: &row.code,
+            name: &row.name,
+            campuses: &[&row.campus],
+        },
+        &term,
+        options.week,
+        session,
+        output,
+    )
+}
+
+pub(super) fn render_week(
+    target: Target<'_>,
+    term: &str,
+    options: WeekOptions,
+    session: Option<&Path>,
+    mut output: impl Write,
+) -> Result<(), Box<dyn Error>> {
+    let (permission, action, label, source, key) = match target.scope {
+        Scope::Class => (
+            "qxkbcx-bjkb",
+            "bjlb",
+            "班级课表",
+            "neu-class-timetable",
+            "class",
+        ),
+        Scope::Room => (
+            "qxkbcx-jaskb",
+            "jslb",
+            "教室课表",
+            "neu-room-timetable",
+            "room",
+        ),
+        Scope::Teacher => (
+            "qxkbcx-jskb",
+            "lslb",
+            "教师课表",
+            "neu-teacher-timetable",
+            "teacher",
+        ),
+    };
     let period = options.period.as_deref().map(parse_period).transpose()?;
     let date = match options.date {
         Some(d) => d,
@@ -220,8 +286,8 @@ pub(super) fn run(options: Options, mut output: impl Write) -> Result<(), Box<dy
                 .date_naive()
         }
     };
-    let read = |action, params| live::class_read(action, params, options.session_file.as_deref());
-    let weeks = read(Action::Weeks, vec![("XNXQDM", term.clone())])?;
+    let read = |action, params| live::class_read(action, params, session);
+    let weeks = read(Action::Weeks, vec![("XNXQDM", term.to_owned())])?;
     let dates = map_week_days(
         date,
         &serde_json::from_value::<Vec<SchoolWeek>>(weeks["datas"]["getTermWeeks"].clone())?,
@@ -231,16 +297,14 @@ pub(super) fn run(options: Options, mut output: impl Write) -> Result<(), Box<dy
         .as_array()
         .and_then(|a| {
             a.iter().find(|r| {
-                r["permission"] == "qxkbcx-bjkb"
-                    && r["queryAction"] == "bjlb"
-                    && r["name"] == "班级课表"
+                r["permission"] == permission && r["queryAction"] == action && r["name"] == label
             })
         })
-        .ok_or("当前校方响应未提供受支持的班级课表类型")?;
+        .ok_or("校方响应未提供指定的课表类型")?;
     let kind = offer["code"]
         .as_str()
         .filter(|s| official_code(s))
-        .ok_or("班级课表类型无效")?;
+        .ok_or("课表类型无效")?;
     let mut details = BTreeMap::new();
     let mut days = Vec::with_capacity(7);
     for (day, week) in dates {
@@ -253,52 +317,71 @@ pub(super) fn run(options: Options, mut output: impl Write) -> Result<(), Box<dy
         let detail = match details.entry(week) {
             std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
             std::collections::btree_map::Entry::Vacant(e) => {
-                let response = read(
-                    Action::Detail,
-                    vec![
-                        ("CODE", row.code.clone()),
-                        ("KBLX", kind.to_owned()),
-                        ("XNXQDM", term.clone()),
-                        ("XQDM", row.campus.clone()),
-                        ("ZC", week.to_string()),
-                    ],
-                )?;
-                let d: ClassDetail =
-                    serde_json::from_value(response["datas"]["getScheduleDetail"].clone())?;
-                if d.name != row.name || d.code != row.code {
-                    return Err("班级明细与列表身份不符，拒绝输出".into());
+                let mut entries = Vec::with_capacity(target.campuses.len());
+                for campus in target.campuses {
+                    let response = read(
+                        Action::Detail,
+                        vec![
+                            ("CODE", target.code.to_owned()),
+                            ("KBLX", kind.to_owned()),
+                            ("XNXQDM", term.to_owned()),
+                            ("XQDM", (*campus).to_owned()),
+                            ("ZC", week.to_string()),
+                        ],
+                    )?;
+                    let d: ClassDetail =
+                        serde_json::from_value(response["datas"]["getScheduleDetail"].clone())?;
+                    if (d.name != target.name
+                        && !(matches!(target.scope, Scope::Room | Scope::Teacher)
+                            && d.name == format!("{}[{}]", target.name, target.code)))
+                        || d.code != target.code
+                    {
+                        return Err("课表明细与列表身份不符，拒绝输出".into());
+                    }
+                    if d.arranged_list.iter().any(|s| {
+                        !(1..=7).contains(&s.day_of_week)
+                            || s.begin_section == 0
+                            || s.end_section < s.begin_section
+                            || s.course_name.trim().is_empty()
+                    }) {
+                        return Err("学校返回了无效的排课记录".into());
+                    }
+                    entries.push(d);
                 }
-                if d.arranged_list.iter().any(|s| {
-                    !(1..=7).contains(&s.day_of_week)
-                        || s.begin_section == 0
-                        || s.end_section < s.begin_section
-                        || s.course_name.trim().is_empty()
-                }) {
-                    return Err("学校返回了无效的排课记录".into());
-                }
-                e.insert(d)
+                e.insert(entries)
             }
         };
+        let mut selected: Vec<_> = detail
+            .iter()
+            .flat_map(|d| lessons(d, day))
+            .filter(|s| period.is_none_or(|(a, b)| s.start_period <= b && s.end_period >= a))
+            .collect();
+        selected.sort_by(|a, b| {
+            (a.start_period, a.end_period, &a.course, &a.campus, &a.room).cmp(&(
+                b.start_period,
+                b.end_period,
+                &b.course,
+                &b.campus,
+                &b.room,
+            ))
+        });
         days.push(Day {
             date: day,
             weekday: day.weekday().number_from_monday(),
             school_week: week,
-            lessons: lessons(detail, day)
-                .into_iter()
-                .filter(|s| period.is_none_or(|(a, b)| s.start_period <= b && s.end_period >= a))
-                .collect(),
+            lessons: selected,
         });
     }
     match options.format {
         Format::Json => {
             serde_json::to_writer_pretty(
                 &mut output,
-                &json!({"source":"neu-class-timetable","class":row.name,"term":term,"days":days}),
+                &json!({"source":source,(key):target.name,"term":term,"days":days}),
             )?;
             writeln!(output)?;
         }
         Format::Text => {
-            writeln!(output, "{}｜{}｜官方班级课表", plain(&row.name), term)?;
+            writeln!(output, "{}｜{}｜官方{}", plain(target.name), term, label)?;
             for day in days {
                 let names = ["一", "二", "三", "四", "五", "六", "日"];
                 writeln!(
@@ -315,7 +398,7 @@ pub(super) fn run(options: Options, mut output: impl Write) -> Result<(), Box<dy
                         if period.is_some() {
                             "该节次无匹配排课"
                         } else {
-                            "教务班级课表无已排课记录"
+                            "教务课表无已排课记录"
                         }
                     )?;
                 }

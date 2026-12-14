@@ -315,3 +315,79 @@ fn live_class_commands_advertise_list_filters_and_distinct_output_filters() {
         assert_eq!(help.contains("--period "), cmd == "class-week");
     }
 }
+
+#[test]
+fn room_cli_reports_optional_filters_and_requires_a_selection_for_detail() {
+    for cmd in ["room-list", "room-week"] {
+        let output = run(&[cmd, "--help"]);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let help = String::from_utf8(output.stdout).unwrap();
+        for name in [
+            "scheduled",
+            "code",
+            "name-contains",
+            "campus",
+            "building",
+            "teaching-week",
+            "meeting-weekday",
+            "meeting-period",
+            "usage",
+            "lab-center",
+            "capacity",
+            "floor",
+            "room-type",
+            "managing-unit",
+            "keyword",
+        ] {
+            assert!(help.contains(&format!("--{name}")), "{cmd} missing {name}");
+        }
+    }
+    assert!(!run(&["room-week"]).status.success());
+    assert!(
+        !run(&["room-week", "A101", "--code", "12345"])
+            .status
+            .success()
+    );
+}
+
+#[test]
+fn teacher_commands_share_filters_and_do_not_default_to_an_identity() {
+    for command in ["teacher-list", "teacher-week"] {
+        let output = run(&[command, "--help"]);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let help = String::from_utf8(output.stdout).unwrap();
+        for flag in [
+            "scheduled",
+            "code",
+            "name-contains",
+            "unit",
+            "title",
+            "teaching-week",
+            "meeting-weekday",
+            "meeting-period",
+            "gender",
+            "external",
+            "keyword",
+        ] {
+            assert!(
+                help.contains(&format!("--{flag}")),
+                "{command} missing {flag}"
+            );
+        }
+        assert_eq!(help.contains("--campus"), command == "teacher-week");
+    }
+    assert!(!run(&["teacher-week"]).status.success());
+    assert!(
+        !run(&["teacher-week", "示例", "--code", "T01"])
+            .status
+            .success()
+    );
+}

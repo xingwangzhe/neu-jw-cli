@@ -48,3 +48,11 @@ neu-jw request exams --term "$term"
 ### 从班级列表选班
 
 班名或代码不明时，先用 `neu-jw class-list --help` 查看筛选项，调用 `class-list --format json` 按学期和筛选条件分页列出候选班级。多个结果时让用户选择，不自动取首条。选定后把记录中的 `code` 传给 `neu-jw class-week --code <CODE>`。列表筛选的 `--teaching-week`、`--meeting-weekday`、`--meeting-period` 不等于课表输出范围的 `--date`、`--weekday`、`--period`。
+
+### 教室课表
+
+先用 `neu-jw room-list --help` 查筛选选项。可不加条件直接翻页，或按校区、教学楼、容量等筛选。确认教务列表里的教室 `code` 后用 `neu-jw room-week --code <CODE> --format json` 查看本周排课。校区、教学楼、实验中心等筛选传教务代码。区分 `--meeting-period`（过滤候选教室）和 `--period`（缩小所选教室课表输出）。
+
+### 教师课表
+
+用 `neu-jw teacher-list --help` 查看筛选项。先按姓名、单位、职称等条件找教师，再用 `neu-jw teacher-week --code <CODE> --format json` 查询；唯一姓名也可直接用于 `teacher-week`。重名时不要自动选择。默认查询官方返回的所有排课校区；仅查一个校区时加 `--campus`。用 `--date`、`--weekday` 和 `--period` 控制输出范围。

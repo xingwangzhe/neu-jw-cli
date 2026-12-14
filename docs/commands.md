@@ -29,6 +29,19 @@ neu-jw free-rooms --list-values buildings
 
 结果保留教务标出的实际空闲节次和时间。同一教室可能有多个空闲时段。分页按记录而非按房间计数，默认每页 10 条。上课、考试座位数在 JSON 中分别显示，不能用考试座位数代替活动容量。此命令只查排课上的空闲，不预约教室，也不替代活动审批。
 
+## 培养方案
+
+```bash
+neu-jw study-plans
+neu-jw study-plans --format json
+neu-jw study-plans --name-contains 计算机 --format json
+neu-jw study-plans --plan-code CODE --format json
+```
+
+默认查询教务为当前账号列出的全部培养方案，逐页读取方案列表、课组和课程。可按名称关键字筛选，或用 `--plan-code A,B` 选择列表中的多套方案。JSON 顶层始终是数组：没有结果是 `[]`，只有一套是 `[{...}]`。未出现在当前账号列表里的方案代码不查。
+
+每套方案含基本信息、最少要求学分和五段可读正文。`details` 保留教务的原字段（含富文本），`course_groups` 和 `courses` 保留各自所有学业字段。用课程的 `KZH` 关联课组，课组的 `FKZH` 表示父课组。不要将父、子课组的学分重复相加，也不要把所有方向的备选课程都当成毕业必修。
+
 ## 我的考试
 
 ```bash

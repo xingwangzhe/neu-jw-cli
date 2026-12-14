@@ -11,6 +11,7 @@ clap = { version = "4", features = ["derive"] }
 clap_complete = "4.6.12"
 dirs = "5.0.1"
 dunce = "1.0.5"
+html2text = { version = "=0.17.4", default-features = false }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 rusto-rs = { version = "=0.4.1", default-features = false }
 serde = { version = "1", features = ["derive"] }

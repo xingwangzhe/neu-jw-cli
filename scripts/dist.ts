@@ -5,7 +5,8 @@ import {basename, dirname, join, resolve} from "node:path";
 import {tmpdir} from "node:os";
 
 const root = resolve(import.meta.dir, "..");
-const platforms = ["linux-x64", "linux-arm64", "macos-x64", "macos-arm64", "windows-x64", "windows-arm64"];
+const releasePlatforms = ["linux-x64", "linux-arm64", "macos-arm64", "windows-x64", "windows-arm64"];
+const buildPlatforms = [...releasePlatforms, "macos-x64"];
 const windows = process.platform === "win32";
 const exe = windows ? ".exe" : "";
 const models = {
@@ -70,7 +71,7 @@ const archiveName = (platform: string) => `neu-jw-${platform}.${platform.startsW
 async function pack(platform: string) {
   const arch = platform.split("-").at(-1);
   const os = {darwin:"macos",win32:"windows",linux:"linux"}[process.platform];
-  if (!platforms.includes(platform) || platform !== `${os}-${process.arch}`) throw Error("Build on the exact target OS and architecture");
+  if (!buildPlatforms.includes(platform) || platform !== `${os}-${process.arch}`) throw Error("Build on the exact target OS and architecture");
   await modelAssets();
   const out = join(root,"dist");
   await mkdir(out,{recursive:true});
@@ -136,7 +137,7 @@ async function release() {
   try {
     run(["gh","run","download",id,"--repo",repo,"--pattern","neu-jw-*","--dir",tmp]);
     const files: string[] = [];
-    for (const platform of platforms) {
+    for (const platform of releasePlatforms) {
       const name = archiveName(platform), path = join(tmp,"neu-jw-"+platform,name);
       const expected = `${await sha(path)}  ${name}`;
       if ((await readFile(path+".sha256","utf8")).trim() !== expected) throw Error(`Checksum mismatch: ${name}`);

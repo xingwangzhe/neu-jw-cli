@@ -1,5 +1,7 @@
 # 安装 neu-jw
 
+正式发布覆盖 Linux x64/ARM64、Windows x64/ARM64、macOS ARM64。不再提供 Intel Mac 的 CI 归档；有开发环境的 Intel Mac 用户仍可尝试源码构建。
+
 从 [GitHub Releases](https://github.com/xingwangzhe/neu-jw-cli/releases) 下载与系统、架构相符的归档和 SHA-256 校验文件。Linux 归档在 Ubuntu 24.04 上构建；较旧的发行版如果缺少运行库，从源码构建。
 
 - Linux：用 `sha256sum <归档文件>` 获取哈希。

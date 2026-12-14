@@ -9,6 +9,7 @@ use std::{
 };
 
 const ORIGIN: &str = "https://jwxt.neu.edu.cn";
+#[cfg(any(target_os = "linux", test))]
 const MAX_COOKIE: usize = 8192;
 const MAX_RESPONSE: u64 = super::INPUT_LIMIT;
 
@@ -359,6 +360,7 @@ fn read_cookie(_: &Path) -> Result<String, Box<dyn Error>> {
     Err("live session-file mode is supported on Linux only".into())
 }
 
+#[cfg(any(target_os = "linux", test))]
 fn valid_cookie(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= MAX_COOKIE

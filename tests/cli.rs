@@ -391,3 +391,35 @@ fn teacher_commands_share_filters_and_do_not_default_to_an_identity() {
             .success()
     );
 }
+
+#[test]
+fn calendar_modes_are_optional_and_date_selectors_are_exclusive() {
+    let out = run(&["calendar", "--help"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let help = String::from_utf8(out.stdout).unwrap();
+    for flag in [
+        "--term",
+        "--date",
+        "--week",
+        "--today",
+        "--official",
+        "--format",
+    ] {
+        assert!(help.contains(flag), "missing {flag}");
+    }
+    assert!(
+        !run(&["calendar", "--today", "--date", "2026-12-14"])
+            .status
+            .success()
+    );
+    assert!(!run(&["calendar", "--week", "0"]).status.success());
+    assert!(
+        !run(&["calendar", "--official", "--term", "2026-2027-1"])
+            .status
+            .success()
+    );
+}

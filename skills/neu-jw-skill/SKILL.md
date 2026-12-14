@@ -56,3 +56,9 @@ neu-jw request exams --term "$term"
 ### 教师课表
 
 用 `neu-jw teacher-list --help` 查看筛选项。先按姓名、单位、职称等条件找教师，再用 `neu-jw teacher-week --code <CODE> --format json` 查询；唯一姓名也可直接用于 `teacher-week`。重名时不要自动选择。默认查询官方返回的所有排课校区；仅查一个校区时加 `--campus`。用 `--date`、`--weekday` 和 `--period` 控制输出范围。
+
+### 校历
+
+用 `neu-jw calendar --today --format json` 确认今天的教学周，或用 `--term` 配合 `--date`、`--week` 查指定学期。学校教学周的起止日期以接口为准。问寒暑假等官网校历事项时，优先用 `neu-jw calendar --official --format json`；该模式不登录，返回识别日期、OCR 原文和原图链接。法定节假日具体安排以学校通知为准。
+
+官网模式支持 `calendar --official --date YYYY-MM-DD --format json` 查询单日分类。红字工作日仅代表校历图片标记，法定节日放假、周末补班和调休以学校通知为准。

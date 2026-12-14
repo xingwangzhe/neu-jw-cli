@@ -24,6 +24,10 @@
 
 未签名或未公证的测试包可能出现 [Windows SmartScreen](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation) 或 [macOS Gatekeeper](https://support.apple.com/en-us/102445) 提示。不要关闭系统保护；普通用户优先使用签名版。
 
+## 通过 Python 安装
+
+对应版本上线后，已有 Python 和 pipx 的用户可以使用 `pipx install xingwangzhe-neu-jw`，再运行 `neu-jw --version`。pip 会自动选择与系统、架构兼容的原生 wheel，不用挑平台子包，也不需要 Rust 或 Bun。没有 Python 的用户直接下载 GitHub Release 归档即可。各平台最低要求见[发布矩阵](registry-publishing.md)。
+
 ## 默认浏览器与登录
 
 执行 `neu-jw login`。CLI 按系统 HTTPS 应用打开临时专用窗口；在窗口里登录学校即可，不用装插件、Playwright 或浏览器驱动。为保护隐私，CLI 默认不读取日常浏览器的 Cookie 数据库，也不会复用其登录态。登录完成后运行 `neu-jw status` 检查。

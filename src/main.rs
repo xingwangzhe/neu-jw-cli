@@ -49,8 +49,15 @@ enum Command {
         #[arg(value_enum)]
         shell: Shell,
     },
-    /// Open an isolated browser window for NEU sign-in and save the verified session.
-    Login,
+    /// Sign in through an isolated window of the default browser.
+    Login {
+        /// Print the chosen browser as JSON without opening a window or accessing login state.
+        #[arg(long)]
+        browser_info: bool,
+        /// Override with an absolute path to an installed browser executable.
+        #[arg(long, value_hint=clap::ValueHint::FilePath)]
+        browser_path: Option<PathBuf>,
+    },
     /// Check whether the saved session can access NEU.
     Status,
     /// Remove only the local NEU session saved by this CLI.
@@ -687,7 +694,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             Ok(())
         }
-        Command::Login => live::auth("login"),
+        Command::Login {
+            browser_info,
+            browser_path,
+        } => live::login(browser_info, browser_path.as_deref()),
         Command::Status => live::auth("status"),
         Command::Logout => live::auth("logout"),
         Command::Request(args) => live::run(args, io::stdout().lock()),

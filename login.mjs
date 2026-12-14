@@ -1,10 +1,13 @@
 // This app owns its isolated sign-in context. Never attach to the user's browser.
 import { chromium, request } from "playwright-core";
-import { mkdir, lstat, rename, unlink, readFile, writeFile, open } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join, isAbsolute } from "node:path";
-import { spawnSync } from "node:child_process";
+import { mkdir, lstat, rename, unlink, readFile, writeFile, open, access, stat, mkdtemp, rm } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { join, isAbsolute, basename, delimiter } from "node:path";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
+import { createServer } from "node:net";
+import { constants as fsConstants } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
 
 const windows = process.platform === "win32";
 if (!windows) process.umask(0o077);
@@ -209,36 +212,227 @@ async function messageAttachments(api,state,{token,download}) {
   return {items};
 }
 
-async function signIn(){
-  const browser=await chromium.launch({channel:"chrome",headless:false,timeout:20000});
+function commandText(exe,args) {
+  const result=spawnSync(exe,args,{encoding:"utf8",windowsHide:true,timeout:5000,maxBuffer:65536});
+  return result.status===0?result.stdout.trim():"";
+}
+
+function executableFromCommand(command,weAreOnWindows=false) {
+  const text=command.trim();
+  if(text.startsWith('"')) return /^"([^"]+)"(?:\s|$)/u.exec(text)?.[1]??"";
+  if(weAreOnWindows) return /^([^"]+?\.exe)(?:\s|$)/iu.exec(text)?.[1]??"";
+  // Only take the executable. Never execute shell syntax or Desktop Entry flags.
+  return /^(?:[^\s"';&|<>]+|\\ )+/u.exec(text)?.[0]?.replace(/\\ /gu," ")??"";
+}
+
+function desktopExecutable(desktop) {
+  const section=desktop.split(/\r?\n\[/u).find(p=>p.startsWith("[Desktop Entry]")||p.startsWith("Desktop Entry]"));
+  const exec=section?.split(/\r?\n/u).find(line=>line.startsWith("Exec="));
+  return exec?executableFromCommand(exec.slice(5)):"";
+}
+
+function browserType(executable,desktopId="") {
+  const app=basename(executable).toLowerCase().replace(/\.exe$/u,"");
+  const id=desktopId.toLowerCase();
+  if (/^(firefox(?:-bin|-esr|-developer-edition)?|librewolf|waterfox|zen(?:-bin)?)$/u.test(app)||/^firefox(?:_firefox)?\.desktop$/u.test(id))return "firefox";
+  if (app==="safari"||app==="safari technology preview")return "safari";
+  if (/^(google[ -]chrome(?:[ -](?:stable|beta|unstable|canary|dev))?|chrome(?: for testing)?|chromium(?:-browser)?|msedge|microsoft edge(?: beta| dev| canary)?|microsoft-edge(?:-stable|-beta|-dev)?|brave(?: browser|-browser|-browser-stable)?|vivaldi(?:-stable|-snapshot)?|opera|arc)$/u.test(app))return "chromium";
+  return null;
+}
+
+async function resolveExecutable(name) {
+  const paths=isAbsolute(name)?[name]:(process.env.PATH??"").split(delimiter).filter(isAbsolute).map(dir=>join(dir,name));
+  for(const path of paths) {
+    try {
+      if(!(await stat(path)).isFile()) continue;
+      await access(path,windows?fsConstants.F_OK:fsConstants.X_OK);
+      return path;
+    }
+    catch {}
+  }
+  return null;
+}
+
+async function systemBrowser(){
+  if(process.platform==="linux"){
+    const desktop=commandText("xdg-mime",["query","default","x-scheme-handler/https"])
+      ||commandText("xdg-settings",["get","default-web-browser"]);
+    if(!/^[A-Za-z0-9._-]+\.desktop$/u.test(desktop)) fail("无法识别 Linux 的默认 HTTPS 浏览器；请检查默认应用或用 --browser-path");
+    const home=process.env.XDG_DATA_HOME||join(homedir(),".local","share");
+    const dataDirs=(process.env.XDG_DATA_DIRS||"/usr/local/share:/usr/share").split(":");
+    for(const dir of [home,...dataDirs,"/var/lib/snapd/desktop","/var/lib/flatpak/exports/share",join(homedir(),".local/share/flatpak/exports/share")].filter(isAbsolute)){
+      let entry;
+      try {entry=await readFile(join(dir,"applications",desktop),"utf8");}catch {continue;}
+      const exe=desktopExecutable(entry);
+      if(!exe)break;
+      const path=await resolveExecutable(exe);
+      const family=path&&browserType(path,desktop);
+      if(path&&family)return {path,family,source:"linux-https-handler"};
+      fail("已找到 Linux 的默认浏览器，但这个启动方式不支持隔离登录；可用 --browser-path 指定已安装的浏览器");
+    }
+    fail("找不到 Linux 默认浏览器的启动项；可用 --browser-path 指定浏览器");
+  }
+  if(process.platform==="darwin"){
+    const source=`ObjC.import('AppKit');const u=$.NSURL.URLWithString('https://jwxt.neu.edu.cn/');const a=$.NSWorkspace.sharedWorkspace.URLForApplicationToOpenURL(u);ObjC.unwrap($.NSBundle.bundleWithURL(a).executablePath);`;
+    const exe=commandText("/usr/bin/osascript",["-l","JavaScript","-e",source]);
+    const path=isAbsolute(exe)?await resolveExecutable(exe):null;
+    const family=path&&browserType(path);
+    if(path&&family)return {path,family,source:"macos-https-handler"};
+    fail("无法启动 macOS 的默认 HTTPS 浏览器；可用 --browser-path 指定已安装的浏览器可执行文件");
+  }
+  if(windows){
+    const reg=join(process.env.SystemRoot||String.raw`C:\Windows`,"System32","reg.exe");
+    const choice=commandText(reg,["query",String.raw`HKCU\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice`,"/v","ProgId"]);
+    const id=/^\s*ProgId\s+REG_SZ\s+([A-Za-z0-9._-]+)\s*$/imu.exec(choice)?.[1];
+    // If there is no per-user override, query the registered HTTPS handler.
+    {
+      const row=commandText(reg,["query",`HKCR\\${id??"https"}\\shell\\open\\command`,"/ve"]);
+      const line=/REG_(?:EXPAND_)?SZ\s+(.+)$/imu.exec(row)?.[1]??"";
+      const exe=executableFromCommand(line,true).replace(/%([A-Za-z0-9_()]+)%/gu,(token,key)=>process.env[key]??token);
+      const path=isAbsolute(exe)?await resolveExecutable(exe):null;
+      const family=path&&browserType(path);
+      if(path&&family)return {path,family,source:"windows-https-handler"};
+    }
+    fail("无法启动 Windows 的默认 HTTPS 浏览器；请检查默认应用或用 --browser-path");
+  }
+  fail("此平台不支持自动识别浏览器；可用 --browser-path 指定浏览器");
+}
+
+async function selectedBrowser(override) {
+  if(!override) return systemBrowser();
+  if(!isAbsolute(override)) fail("--browser-path 必须是浏览器可执行文件的绝对路径");
+  const path=await resolveExecutable(override);
+  const family=path&&browserType(path);
+  if(!path||!family||(family==="safari"&&process.platform!=="darwin"))fail("指定路径不是可识别的浏览器可执行文件");
+  return {path,family,source:"explicit-path"};
+}
+
+async function freeLoopbackPort() {
+  const server=createServer();
+  return new Promise((resolve,reject)=>{
+    server.once("error",reject);
+    server.listen(0,"127.0.0.1",()=>{
+      const port=server.address().port;
+      server.close(err=>err?reject(err):resolve(port));
+    });
+  });
+}
+
+async function webDriverState(browser) {
+  const safari=browser.family==="safari";
+  const preview=safari&&browser.path.includes("Safari Technology Preview.app");
+  const driver=safari
+    ? (preview?join(browser.path.split("/Contents/")[0],"Contents","MacOS","safaridriver"):"/usr/bin/safaridriver")
+    : await resolveExecutable(windows?"geckodriver.exe":"geckodriver");
+  if(!driver)fail("Firefox 登录需要将 Mozilla geckodriver 安装到 PATH");
+  const port=await freeLoopbackPort();
+  const args=safari?["--port",String(port)]:["--host","127.0.0.1","--port",String(port)];
+  const child=spawn(driver,args,{windowsHide:true,stdio:"ignore"});
+  let startError=null;
+  child.on("error",e=>{startError=e;});
+  const local=`http://127.0.0.1:${port}`;
+  let session;
+  const webdriver=async(path,method="GET",payload,timeout=6000)=>{
+    const res=await fetch(local+path,{method,redirect:"error",signal:AbortSignal.timeout(timeout),
+      ...(payload===undefined?{}:{headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)})});
+    const body=await res.json();
+    if(!res.ok||body?.value?.error)throw Error("WebDriver command failed");
+    return body.value;
+  };
   try {
-    const context=await browser.newContext();
+    let ready=false;
+    for(let i=0;i<60&&!ready;i++){
+      if(startError||child.exitCode!==null)break;
+      ready=await webdriver("/status","GET",undefined,750).then(v=>v?.ready!==false).catch(()=>false);
+      if(!ready)await sleep(200);
+    }
+    if(!ready)fail(safari?"Safari 无法启动自动化；请先启用远程自动化":"Firefox geckodriver 未启动");
+    const alwaysMatch=safari?{browserName:preview?"Safari Technology Preview":"safari"}:
+      {browserName:"firefox","moz:firefoxOptions":{binary:browser.path}};
+    try{session=(await webdriver("/session","POST",{capabilities:{alwaysMatch}},45000))?.sessionId;}catch{
+      fail(safari?"Safari 无法创建隔离窗口；请检查「允许远程自动化」":"Firefox 无法创建隔离窗口；请检查 Firefox 与 geckodriver 是否匹配");
+    }
+    if(typeof session!=="string"||!safeId.test(session))fail("浏览器驱动未提供有效的会话");
+    await webdriver(`/session/${session}/timeouts`,"POST",{pageLoad:30000});
+    await webdriver(`/session/${session}/url`,"POST",{url:portal},35000);
+    const deadline=Date.now()+300000;
+    while(Date.now()<deadline){
+      const url=await webdriver(`/session/${session}/url`);
+      if(typeof url==="string"&&new URL(url).origin===site){
+        const ready=await webdriver(`/session/${session}/execute/sync`,"POST",{
+          script:"return Boolean(document.body && document.body.innerText.includes('我的应用'));",args:[]});
+        if(ready){
+          const cookies=await webdriver(`/session/${session}/cookie`);
+          if(!Array.isArray(cookies))fail("浏览器未返回会话 Cookie");
+          return {origins:[],cookies:cookies.map(c=>({
+            name:c.name,value:c.value,domain:c.domain,path:c.path||"/",
+            expires:c.expiry??-1,httpOnly:Boolean(c.httpOnly),secure:Boolean(c.secure),
+            sameSite:["Strict","Lax","None"].includes(c.sameSite)?c.sameSite:"Lax"
+          }))};
+        }
+      }
+      await sleep(700);
+    }
+    fail("等待学校登录超时，请完成统一认证后再试");
+  }finally{
+    if(typeof session==="string"&&safeId.test(session))
+      await webdriver(`/session/${session}`,"DELETE",undefined,4000).catch(()=>{});
+    child.kill();
+  }
+}
+
+async function verifyAndSave(state) {
+  // Keep the school's application session only; no SSO cookies or browser local storage.
+  state.cookies=state.cookies.filter(c=>typeof c.domain==="string"&&c.domain.replace(/^\./u,"")==="jwxt.neu.edu.cn");
+  state.origins=[];
+  const independent=await request.newContext({storageState:state});
+  try {await query(independent,probe)} finally {await independent.dispose()}
+  const bytes=Buffer.from(JSON.stringify(state));
+  await atomicFile(dir,basename(file),windows?dpapi(bytes,true):bytes);
+  console.log("已验证独立查询并保存教务登录态。");
+}
+
+async function signIn(browser){
+  console.error("请在专用窗口自行完成学校登录，看到终端成功提示前请勿关窗。");
+  if(browser.family!=="chromium") return verifyAndSave(await webDriverState(browser));
+  const launch=await chromium.launch({executablePath:browser.path,headless:false,chromiumSandbox:true,timeout:20000})
+    .catch(()=>fail("无法启动浏览器的隔离会话；请确认浏览器、桌面会话和系统沙箱可用"));
+  try {
+    const context=await launch.newContext();
     const page=await context.newPage();
-    console.error("请在专用窗口自行完成学校登录，看到终端成功提示前请勿关窗。");
     await page.goto(portal,{waitUntil:"commit",timeout:30000});
     await page.getByText("我的应用",{exact:true}).first().waitFor({state:"visible",timeout:300000});
     if(new URL(page.url()).origin!==site) fail("未返回学校教务门户");
-    await query(context.request,probe);
-    // Retain only the school application's state, never the identity provider's.
-    const state=await context.request.storageState();
-    state.cookies=state.cookies.filter(c=>c.domain.replace(/^\./,"")==="jwxt.neu.edu.cn");
-    state.origins=[];
-    const independent=await request.newContext({storageState:state});
-    try {await query(independent,probe)} finally {await independent.dispose()}
-    const tmp=join(dir,randomUUID());
-    try {
-      const bytes=Buffer.from(JSON.stringify(state));
-      await writeFile(tmp,windows?dpapi(bytes,true):bytes,{mode:0o600,flag:"wx"});
-      await rename(tmp,file);
-    } finally {await unlink(tmp).catch(()=>{})}
-    console.log("已验证独立查询并保存教务登录态。");
-  } finally {await browser.close()}
+    await verifyAndSave(await context.request.storageState());
+  } finally {await launch.close()}
+}
+
+async function browserSelfTest(){
+  if(desktopExecutable('[Desktop Entry]\nExec="/opt/Chrome Browser/chrome" --other %U')!=="/opt/Chrome Browser/chrome"
+    ||desktopExecutable("[Other]\nExec=/usr/bin/chromium")!==""
+    ||executableFromCommand(String.raw`"C:\Program Files\Mozilla Firefox\firefox.exe" -osint -url "%1"`,true)!==String.raw`C:\Program Files\Mozilla Firefox\firefox.exe`
+    ||browserType("firefox.exe")!=="firefox"||browserType("Safari")!=="safari"
+    ||browserType("google-chrome-stable")!=="chromium"||browserType("Google Chrome")!=="chromium"
+    ||browserType("Safari Technology Preview")!=="safari"||browserType("unknown")!==null)
+      fail("默认浏览器解析自检失败");
+  const root=await mkdtemp(join(tmpdir(),"neu-jw-browser-test-"));
+  try {
+    const mock=join(root,windows?"firefox.exe":"firefox");
+    await writeFile(mock,"test only",{mode:0o700});
+    const resolved=await selectedBrowser(mock);
+    if(resolved.path!==mock||resolved.family!=="firefox"||resolved.source!=="explicit-path")
+      fail("浏览器绝对路径解析自检失败");
+    const bad=join(root,windows?"chrome.exe":"chrome");
+    await mkdir(bad);
+    if(await resolveExecutable(bad))fail("浏览器目录不应被当成可执行文件");
+  } finally {await rm(root,{recursive:true,force:true});}
 }
 
 async function main(){
   if(!isAbsolute(root)) fail("XDG_STATE_HOME 必须是绝对路径");
   const mode=process.argv[2];
   if(mode==="runtime-self-test"){
+    await browserSelfTest();
     if(windows){
       const probe=Buffer.from("neu-jw-runtime-smoke");
       const sealed=dpapi(probe,true);
@@ -246,9 +440,14 @@ async function main(){
     }
     return;
   }
+  const browserOverride=process.argv[3];
+  if(mode==="browser-info"){
+    console.log(JSON.stringify(await selectedBrowser(browserOverride)));
+    return;
+  }
   if(mode==="login") await mkdir(dir,{recursive:true,mode:0o700});
   await check(dir,true);
-  if(mode==="login") return signIn();
+  if(mode==="login") return signIn(await selectedBrowser(browserOverride));
   await check(file,false);
   if(mode==="logout"){
     await unlink(file);
@@ -273,6 +472,6 @@ async function main(){
 }
 main().catch(e=>{
   console.error(e instanceof UserError?e.message:e.code==="ENOENT"?"没有本地登录态，请先运行 neu-jw login":
-    e.name==="TimeoutError"?"登录或查询超时":"操作失败，请检查 Chrome、网络和学校登录状态");
+    e.name==="TimeoutError"?"登录或查询超时":"操作失败，请检查浏览器、网络和学校登录状态");
   process.exitCode=1;
 });

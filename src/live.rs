@@ -582,6 +582,16 @@ fn helper(mode: &str) -> Result<Command, Box<dyn Error>> {
         .env("XDG_STATE_HOME", super::paths::state_home()?);
     Ok(cmd)
 }
+pub(super) fn login(info: bool, browser: Option<&Path>) -> Result<(), Box<dyn Error>> {
+    let mut command = helper(if info { "browser-info" } else { "login" })?;
+    if let Some(path) = browser {
+        command.arg(path);
+    }
+    if !command.status()?.success() {
+        return Err("Browser selection or NEU sign-in did not complete".into());
+    }
+    Ok(())
+}
 pub fn auth(mode: &str) -> Result<(), Box<dyn Error>> {
     let status = helper(mode)?.status()?;
     if !status.success() {

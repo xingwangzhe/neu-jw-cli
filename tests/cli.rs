@@ -146,7 +146,7 @@ fn exact_class_gate_rejects_other_and_personal() {
             "--input",
             "fixtures/demo.json",
             "--class",
-            "演示班",
+            "另一个示例班",
             "--week",
             "3"
         ])

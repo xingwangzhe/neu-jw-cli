@@ -1,6 +1,6 @@
 # neu-jw：东北大学本科教务 CLI
 
-在终端查东北大学本科教务。支持 Linux、macOS 和 Windows 的 x64、ARM64，可供个人使用，也可接入 AI Agent。
+在终端查东北大学本科教务。提供 Linux 和 Windows 的 x64、ARM64 发布包，以及 macOS 的 Apple Silicon（ARM64）发布包。可供个人使用，也可接入 AI Agent。
 
 ## 复制给 AI Agent
 

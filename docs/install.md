@@ -51,3 +51,5 @@ cargo build --release --locked
 如果在 macOS 上从源码使用 Safari 分支，先运行 `bun scripts/dist.ts macos-helper` 构建原生组件。发布包已带该组件。
 
 可执行文件位于 `target/release`。需要独立归档时，在目标平台运行 `bun scripts/dist.ts package --platform <平台>`，如 `linux-x64`。支持的平台见 [CI 配置](https://github.com/xingwangzhe/neu-jw-cli/blob/main/.github/workflows/portable-binaries.yml)。运行 `cargo test --locked help_gate` 可单独检查帮助门禁。
+
+对准备 npm 或 PyPI 发布的维护者，见[注册表发布与可信验证](registry-publishing.md)。

@@ -590,6 +590,7 @@ fn bell_times_refresh_writes_json_and_timeout_preserves_it() {
     .unwrap();
     // Stand-in for the bundled runtime, not a live network call.
     fs::write(&node, r#"#!/bin/sh
+cat >/dev/null
 if [ "$NEU_TEST_SLOW" = "1" ]; then exec sleep 12; fi
 printf '%s' '{"code":"0","datas":[{"campusName":"浑南校区","sectionName":"第三节","startTime":"10:31","endTime":"11:15"}]}'
 "#).unwrap();

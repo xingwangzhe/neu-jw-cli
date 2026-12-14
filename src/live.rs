@@ -722,7 +722,7 @@ fn saved_with_budget(request: &Request, budget: Duration) -> Result<Value, Box<d
         &request_payload(request),
     );
     let bytes = read_with_deadline(child, budget)?;
-    result?;
+    result.map_err(|err| format!("Unable to send request to login helper: {err}"))?;
     decode_saved(&bytes)
 }
 // Drain stdout concurrently so a full pipe cannot prevent the helper from exiting.

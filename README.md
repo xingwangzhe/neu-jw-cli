@@ -7,10 +7,22 @@
 ## 复制给 AI Agent
 
 ```text
-请阅读 https://github.com/xingwangzhe/neu-jw-cli 的 README 和安全说明，并审查仓库。
-从 https://github.com/xingwangzhe/neu-jw-cli/releases 选择对应系统和架构的归档，核对 SHA-256 后完整解压。如果没有合适的 Release，按文档从源码构建。
-如果你的客户端支持 Skills，请按客户端约定安装 https://github.com/xingwangzhe/neu-jw-cli/tree/main/skills/neu-jw-skill 中的技能。
-用 neu-jw --help、neu-jw login --browser-info、neu-jw bell-times --offline 验证。需要在线查询时，请运行 neu-jw login，由我在默认浏览器的专用窗口登录学校。不要读取或传递我的密码、Cookie、成绩和会话文件。
+请阅读 https://github.com/xingwangzhe/neu-jw-cli 的 README 和安全说明，审查项目来源，再帮我安装只读教务 CLI「neu-jw」。
+
+先确认系统、CPU 架构和已有工具：node、pnpm、bun、npm、uv、pipx，以及 Python 3（python3、python，或 Windows 的 py -3）和它的 pip。不要为了装 neu-jw 额外安装包管理器或开发环境。
+
+按以下顺序只选一条可行路线。先确认官方包名、正式版本和平台产物已公开；以下 <版本> 替换为已核实的正式版本，不要安装 0.0.0-stage、暂存包或预发布版。
+
+1. 优先用已有的 Node 包管理器。启动器需要 Node.js 20+；依次尝试已可用的 pnpm、Bun、npm，选一个即可：
+   - pnpm add -g @xingwangzhe/neu-jw@<版本>
+   - bun add -g @xingwangzhe/neu-jw@<版本>
+   - npm install -g @xingwangzhe/neu-jw@<版本>
+   不单装平台子包。如果全局目录没配置、没有写权限、该版本未上线或没有兼容包，就换下一项，不用 sudo，也别改全局设置。
+2. Node 路线不可用时，若已有兼容的 Python 3，优先执行 uv tool install --no-python-downloads xingwangzhe-neu-jw==<版本>；没有 uv 就用已有的 pipx install xingwangzhe-neu-jw==<版本>；只有 pip 就用 Python 自建虚拟环境，再用该环境的 Python 执行 -m pip install --only-binary=:all: xingwangzhe-neu-jw==<版本>。用虚拟环境里的 neu-jw，不改系统 Python。如果没有兼容 wheel，就走下一条。
+3. 两类包管理器都不可用时，从 https://github.com/xingwangzhe/neu-jw-cli/releases 下载与系统和架构匹配的官方归档及 SHA-256 文件。校验后完整解压，从目录内运行 neu-jw（Windows 是 neu-jw.exe），保留随附文件。没有对应归档就说明缺哪个平台，不默认装编译工具。
+
+用选中路线的可执行文件运行 --version、--help、login --browser-info 和 bell-times --offline，告诉我安装方式、版本和实际可执行文件路径。客户端如果支持 Skills，按它的约定安装 https://github.com/xingwangzhe/neu-jw-cli/tree/main/skills/neu-jw-skill。
+只有需要在线查询时才运行 neu-jw login，由我在浏览器专用窗口登录学校。不要索取、读取或传递我的密码、Cookie、成绩和会话文件。
 ```
 
 ## 架构

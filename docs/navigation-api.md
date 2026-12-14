@@ -22,10 +22,10 @@
 
 ## 班级课表是另一条查询链
 
-[全校课表查询](https://jwxt.neu.edu.cn/jwapp/sys/kbapp/*default/index.do#/qxkbcx) 属于 `kbapp`，不是上表的 `homeapp`。它先按当前角色展示可用课表类型，选择班级后从列表取得标识，再读取该班级课表。未取得演示班 的班级查询结果；“我的课表”两条结果不能证明全班安排。
+[全校课表查询](https://jwxt.neu.edu.cn/jwapp/sys/kbapp/*default/index.do#/qxkbcx) 属于 `kbapp`，不是上表的 `homeapp`。它先按当前角色展示可用课表类型，选择班级后从列表取得标识，再读取该班级课表。班级列表为 `POST /jwapp/sys/kbapp/modules/qxkbcx/bjlb.do`：`XNXQDM`、`pageSize`、`pageNumber` 及可选的 `querySetting`。同一路径传 `*searchMeta=1` 可核对搜索模型（接口的筛选字段见 [README](../README.md#班级列表先筛选再选班级)）。由选中的班级列表记录取得 CODE、XQDM，课表类型取自 getScheduleTypeList，最后读 getScheduleDetail；不以个人课表代替班级课表。
 
 ## 后续 CLI 边界
 
-优先验证课表、课程、考试、成绩、学习日程这五类读操作。每接一项先证实请求方法、作用范围、响应字段和错误／空值语义；设置写入、切换身份、退出、标记已读、选退课不纳入只读 CLI。本轮没有把未联调的接口标成已支持，也没有更新 CLI 的联网能力。
+优先验证课表、课程、考试、成绩、学习日程这五类读操作。每接一项先证实请求方法、作用范围、响应字段和错误／空值语义；设置写入、切换身份、退出、标记已读、选退课不纳入只读 CLI。后续已接入的成绩和培养方案等模块见 [联网实测](live-verification.md)。
 
 主页分包 SHA-256：`f210585c8e2366f911fb8db90cc72038b5a5506f4fbea0d72c8ab5f00389fc6a`。

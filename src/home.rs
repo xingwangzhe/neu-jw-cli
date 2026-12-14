@@ -21,109 +21,92 @@ pub enum Dataset {
 
 #[derive(Serialize)]
 struct Endpoint {
-    kind: Dataset,
+    kind: String,
+    query: String,
     path: &'static str,
+    method: &'static str,
     params: &'static [&'static str],
     evidence: &'static str,
     adapter: &'static str,
 }
 
-const ENDPOINTS: &[Endpoint] = &[
-    Endpoint {
-        kind: Dataset::Courses,
-        path: "/jwapp/sys/homeapp/api/home/student/courses.do",
-        params: &["termCode"],
-        evidence: "frontend-static",
-        adapter: "inspect-array",
-    },
-    Endpoint {
-        kind: Dataset::Exams,
-        path: "/jwapp/sys/homeapp/api/home/student/exams.do",
-        params: &["termCode"],
-        evidence: "frontend-static",
-        adapter: "inspect-array",
-    },
-    Endpoint {
-        kind: Dataset::Scores,
-        path: "/jwapp/sys/homeapp/api/home/student/scores.do",
-        params: &["termCode"],
-        evidence: "frontend-static",
-        adapter: "inspect-array",
-    },
-    Endpoint {
-        kind: Dataset::CalendarWeek,
-        path: "/jwapp/sys/homeapp/api/home/teachingSchedule/classWeek.do",
-        params: &["rq"],
-        evidence: "frontend-static",
-        adapter: "inspect-week",
-    },
-    Endpoint {
-        kind: Dataset::CalendarMonth,
-        path: "/jwapp/sys/homeapp/api/home/teachingSchedule/list.do",
-        params: &["rq", "lxdm"],
-        evidence: "frontend-static",
-        adapter: "inspect-array",
-    },
-    Endpoint {
-        kind: Dataset::CalendarDay,
-        path: "/jwapp/sys/homeapp/api/home/teachingSchedule/detail.do",
-        params: &["rq", "lxdm"],
-        evidence: "frontend-static",
-        adapter: "inspect-array",
-    },
-    Endpoint {
-        kind: Dataset::Menus,
-        path: "/jwapp/sys/homeapp/api/home/menus.do",
-        params: &["userType"],
-        evidence: "frontend-static",
-        adapter: "catalog-only",
-    },
-    Endpoint {
-        kind: Dataset::Apps,
-        path: "/jwapp/sys/homeapp/api/home/myApps.do",
-        params: &[],
-        evidence: "frontend-static",
-        adapter: "catalog-only",
-    },
-    Endpoint {
-        kind: Dataset::PersonalTimetable,
-        path: "/jwapp/sys/kbapp/api/wdkbcx/getMyScheduleDetail.do",
-        params: &["XNXQDM", "XQDM", "ZC (weekly)"],
-        evidence: "frontend-static; browser personal timetable verified separately",
-        adapter: "normalize",
-    },
-    Endpoint {
-        kind: Dataset::ClassTimetable,
-        path: "/jwapp/sys/kbapp/api/qxkbcx/getScheduleDetail.do",
-        params: &[
+fn describe(q: super::live::Query) -> Endpoint {
+    use super::live::Query::*;
+    let (path, method) = q.endpoint();
+    let query = q.to_possible_value().unwrap().get_name().to_owned();
+    let kind = if q == ClassDetail {
+        "class-timetable".to_owned()
+    } else {
+        query.clone()
+    };
+    let params: &[&str] = match q {
+        Term => &["CSDM", "ZCSDM", "SFSY"],
+        TermWeeks | PersonalCampuses => &["XNXQDM"],
+        PersonalSections => &["XNXQDM", "XQDM"],
+        PersonalTimetable => &["XNXQDM", "XQDM", "ZC (weekly)"],
+        Courses | Exams | Scores => &["termCode"],
+        Grades => &["querySetting (XNXQDM)"],
+        Plans => &["querySetting", "pageSize", "pageNumber"],
+        Plan | PlanGroups | PlanCourses => &["PYFADM"],
+        CalendarWeek => &["rq"],
+        CalendarMonth | CalendarDay => &["rq", "lxdm"],
+        Menus => &["userType"],
+        Apps | ClassTypes => &[],
+        ClassDetail => &[
             "CODE (from authorized class lookup)",
             "KBLX",
             "XNXQDM",
             "XQDM",
             "ZC (weekly)",
         ],
-        evidence: "frontend-static; class response not verified",
-        adapter: "timetable --class (normalized export only)",
-    },
-];
+    };
+    let evidence = match q {
+        PersonalCampuses | PersonalSections | PersonalTimetable | Grades | Plans | Plan
+        | PlanGroups | PlanCourses => "browser-observed; independent CLI unverified",
+        ClassDetail => "frontend-static; class response not verified",
+        _ => "frontend-static",
+    };
+    let adapter = match q {
+        Courses | Exams | Scores | CalendarMonth | CalendarDay => "inspect-array",
+        CalendarWeek => "inspect-week",
+        PersonalTimetable => "show / normalize",
+        Grades | Plans | Plan | PlanGroups | PlanCourses => "show",
+        ClassDetail => "timetable --class (normalized export only)",
+        _ => "request (JSON)",
+    };
+    Endpoint {
+        kind,
+        query,
+        path,
+        method,
+        params,
+        evidence,
+        adapter,
+    }
+}
 
 pub fn catalog(format: Format, mut out: impl Write) -> Result<(), Box<dyn Error>> {
+    let endpoints = super::live::Query::value_variants()
+        .iter()
+        .copied()
+        .map(describe)
+        .collect::<Vec<_>>();
     match format {
         Format::Json => {
             serde_json::to_writer_pretty(
                 &mut out,
-                &json!({"origin":"https://jwxt.neu.edu.cn","network_enabled":false,"endpoints":ENDPOINTS}),
+                &json!({"origin":"https://jwxt.neu.edu.cn","network_enabled":false,"endpoints":endpoints}),
             )?;
             writeln!(out)?;
         }
         Format::Text => {
-            writeln!(out, "东北大学教务接口清单（前端证据，不发送网络请求）")?;
-            for row in ENDPOINTS {
-                let label = row.kind.to_possible_value().expect("known dataset");
+            writeln!(out, "东北大学教务查询目录（本命令不联网）")?;
+            for row in endpoints {
                 writeln!(
                     out,
-                    "{}  {}\n  参数：{}｜{}｜{}",
-                    label.get_name(),
+                    "request {}  {} {}\n  参数 {}｜{}｜{}",
+                    row.query,
+                    row.method,
                     row.path,
                     row.params.join(", "),
                     row.evidence,
@@ -141,11 +124,10 @@ pub fn inspect(
     format: Format,
     mut out: impl Write,
 ) -> Result<(), Box<dyn Error>> {
-    let endpoint = ENDPOINTS
-        .iter()
-        .find(|row| row.kind == kind)
-        .expect("known dataset");
-    if !endpoint.adapter.starts_with("inspect-") {
+    if matches!(
+        kind,
+        Dataset::Menus | Dataset::Apps | Dataset::PersonalTimetable | Dataset::ClassTimetable
+    ) {
         return Err("this endpoint has no inspect adapter; use catalog for status".into());
     }
     let envelope: Value = serde_json::from_slice(bytes)

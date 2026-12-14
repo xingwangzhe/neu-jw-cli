@@ -176,7 +176,29 @@ fn catalogs_frontend_routes_without_promising_live_class_access() {
     let j = json(&run(&["catalog", "--format", "json"]));
     assert_eq!(j["network_enabled"], false);
     let rows = j["endpoints"].as_array().unwrap();
-    assert_eq!(rows.len(), 10);
+    assert_eq!(rows.len(), 20);
+    let names = rows
+        .iter()
+        .map(|r| r["query"].as_str().unwrap())
+        .collect::<std::collections::HashSet<_>>();
+    assert_eq!(names.len(), rows.len());
+    for name in [
+        "grades",
+        "plans",
+        "plan",
+        "plan-groups",
+        "plan-courses",
+        "personal-timetable",
+    ] {
+        let row = rows.iter().find(|r| r["query"] == name).unwrap();
+        assert_eq!(row["method"], "POST");
+        assert!(
+            row["evidence"]
+                .as_str()
+                .unwrap()
+                .contains("browser-observed")
+        );
+    }
     assert!(
         rows.iter()
             .all(|e| e["path"].as_str().unwrap().starts_with("/jwapp/sys/"))
@@ -248,4 +270,48 @@ fn refutes_failed_or_malformed_exports_and_keeps_valid_empty_results() {
             .status
             .success()
     );
+}
+
+#[test]
+fn timetable_table_includes_multiple_rooms_and_cell_fallback() {
+    let output = run(&[
+        "show",
+        "personal-timetable",
+        "--input",
+        "fixtures/personal-api-demo.json",
+    ]);
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(text.lines().count(), 3);
+    for room in ["A101", "B202", "C303"] {
+        assert!(text.contains(room));
+    }
+}
+
+#[test]
+fn live_class_commands_advertise_list_filters_and_distinct_output_filters() {
+    for cmd in ["class-list", "class-week"] {
+        let output = run(&[cmd, "--help"]);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let help = String::from_utf8(output.stdout).unwrap();
+        for flag in [
+            "--scheduled",
+            "--code",
+            "--name-contains",
+            "--grade",
+            "--college",
+            "--major",
+            "--direction",
+            "--teaching-week",
+            "--meeting-weekday",
+            "--meeting-period",
+        ] {
+            assert!(help.contains(flag), "{cmd} is missing {flag}");
+        }
+        assert_eq!(help.contains("--period "), cmd == "class-week");
+    }
 }

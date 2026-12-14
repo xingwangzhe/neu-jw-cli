@@ -1,6 +1,44 @@
-# neu-jw：东北大学本科课表查询 CLI
+# neu-jw 东北大学本科教务查询
 
-Rust edition 2024。Release 使用 `opt-level = 3`、Thin LTO 和单个 codegen unit。运行时不联网，不读取浏览器配置、Cookie、口令或会话数据。
+## 0.5 先登录，再从终端直接查
+
+本机使用 Linux、Rust、Bun、playwright-core 和系统 Google Chrome。Chrome 仅用于首次登录和过期后重登。发布版通过构建时项目路径调用 login.mjs，请在移动仓库后重新构建。
+
+```bash
+bun install --frozen-lockfile
+cargo build --release --locked
+mkdir -p bin
+install -m 755 target/release/neu-jw bin/neu-jw
+./bin/neu-jw login
+./bin/neu-jw status
+```
+
+1. 在 login 创建的独立窗口中手动登录学校，等待终端返回。普通 Chrome 标签页的现有登录态不会自动传入。CLI 不接收密码，不需要扩展或调试端口。
+2. 登录时先检查门户，再用独立 HTTPS 客户端验证培养方案列表。通过后仅保留教务主机的会话，关闭专用窗口。status 也会查询该列表，不打印内容。若账号没有该模块权限，验证可能失败。
+3. 默认查询复用本地状态，过期后重新运行 login。状态文件位于 $XDG_STATE_HOME/neu-jw/login.json，默认 ~/.local/state/neu-jw/login.json。明文保存，目录 0700、文件 0600，请勿分享。logout 仅删除这份本地文件。
+4. 显式 --session-file 仍接受用户指定的私有文件，格式见下文。离线查询不依赖登录。
+
+```bash
+jw=./target/release/neu-jw
+term=2026-2027-1
+"$jw" request personal-campuses --term "$term"
+read -rp '校区代码 XQDM > ' campus
+"$jw" request personal-timetable --term "$term" --campus "$campus" --table
+"$jw" request grades --term "$term" --table
+"$jw" request plans --page 1 --table
+read -rp '方案代码 PYFADM > ' plan
+for query in plan plan-groups plan-courses; do
+  "$jw" request "$query" --plan-code "$plan" --table
+done
+```
+
+`grades` 对应我的成绩，`scores` 对应门户摘要。方案列表每页 10 条。课组要求和课程通过 KZH 关联。方案课程包含可选课程，不能直接累加为毕业要求。`--table` 输出选定列，课表只显示已排课记录，按周和多地点拆分用下方 normalize。
+
+离线查看上述六种表格可用 `show` 加查询名，输入为未加 `--table` 的成功 JSON。真实导出请保存到私有目录，执行重定向前先设置 `umask 077`。
+
+```bash
+./target/release/neu-jw show personal-timetable --input fixtures/personal-api-demo.json
+```
 
 ## 使用
 
@@ -32,7 +70,7 @@ neu-jw timetable --input personal-normalized.private.json --week 3 --format json
 - 两个子命令都支持 `--input -` 或省略 `--input` 从标准输入读。输入上限 32 MiB；JSON 与错误分属 stdout、stderr。
 - 仓库示例完全虚构。不要把真实课表、响应、登录信息或浏览器导出文件提交到仓库。
 
-服务端变动、调停课和分校区数据覆盖以教务系统为准。暂无自动登录、实时查询、成绩、选课、考试等功能。
+服务端变动、调停课和分校区数据覆盖以教务系统为准。
 
 ## 验证
 
@@ -54,14 +92,13 @@ neu-jw inspect calendar-day --input day.private.json --format json
 neu-jw timetable --input class.private.json --class 演示班 --week 16
 ```
 
-- `catalog` 列出一方前端确认的路径、参数和适配状态，不发请求。详见 [导航映射](docs/navigation-api.md)。
+- `catalog` 从 request 的查询定义列出命令、方法、路径、参数和验证范围。JSON 的 query 是命令名，kind 保留原有数据集名称，不发请求。详见 [导航映射](docs/navigation-api.md)。
 - `inspect` 接受用户已取得的对应主页响应 JSON。课程、考试、成绩和日／月学习日程读取 `datas` 对象数组；周次读取 `datas.classWeek`。这些适配已通过合成样例测试，尚未对每个实网响应联调。命令不从文件内容猜数据集，由用户指定来源。
 - `--class` 要求规范化文件的 `scope.kind=class` 且名称完全一致。它拒绝个人课表和其他班级，不能证实文件由学校生成。输出空天仅表示输入数据未列出安排。
-- 仍没有登录或联网子命令；班级课表须从学校班级查询取得并规范化。不要把私人数据文件发给不该看的人。
 
 ## 0.3：联网只读
 
-`neu-jw request --help` 列出 15 个固定查询，包括学期、周次、个人课表、门户课程、考试、成绩、学习日程，以及班级课表类型和班级明细。命令只连学校的 HTTPS 主机，不接受任意 URL，不跟随跳转、不使用 HTTP 代理或 curl 配置。系统的 TUN 不由 CLI 修改。
+`neu-jw request --help` 列出 20 个固定查询，包括学期、周次、个人课表、成绩综合查询、培养方案与课程、门户课程、考试、成绩、学习日程，以及班级课表类型和班级明细。命令只连学校的 HTTPS 主机，不接受任意 URL，不跟随跳转。默认查询通过 Bun 和 Playwright 的独立 HTTP 客户端发送，显式会话文件模式禁用 HTTP 代理和 curl 配置。系统的 TUN 不由 CLI 修改。
 
 联网请求使用用户主动提供且仍有效的学校会话。受权的本地集成可以提供用户自有、权限为 0600 的文件，内容为一行学校的 Cookie 头值，不包含头名。不要把会话发到聊天或提交到 Git，CLI 不会读取浏览器数据库，也不会自动登录。程序不会打印会话；如果服务器跳到身份认证，命令报错并且 stdout 为空。
 
@@ -74,4 +111,43 @@ neu-jw request class-detail --class-code OFFICIAL_CODE --kind-code OFFICIAL_TYPE
   --session-file /安全目录/neu.session
 ```
 
-班级明细只接受从有权访问的校方班级列表得到的真实记录 CODE；不能填写显示名“演示班”来猜编号。尚未实现按班名自动解析该列表，也没有实测登录态班级响应。网络层可返回原始的成功 JSON；`timetable --class` 接收规范化之后的班级文件。两者不把班级与个人混用。未列入 `request --help` 的报名、选课、退课、权限或设置动作不受支持。
+班级明细只接受从校方班级列表取得的真实记录 CODE；不能填显示名来代替代码。常规查班级用下面的 `class-list` 和 `class-week`。低层 `request class-detail` 则输出校方原始 JSON。未列入 `request --help` 的报名、选课、退课、权限或设置动作不受支持。
+
+## 按班名查完整自然周
+
+已有本地教务登录态时，不用手查班级代码：
+
+```sh
+./bin/neu-jw class-week --class 演示班
+./bin/neu-jw class-week --class 演示班 --date 2026-12-14 --format json
+```
+
+默认日期按北京时间。命令从学校取学期、教学周和班级查询类型，在 `bjlb.do` 用 `BJMC` 精确筛班，再用学校返回的班级代码和校区查排课。输出周一至周日。若学校校历以周日开周，一次自然周查询会跨两个教学周，周日查下一教学周的记录，避免漏掉周日。查询非当前学期时可用 `--term`。没有唯一基于学校响应的班级、校历缺失或登录失效时命令报错，不输出看似成功的空课表。
+
+### 班级列表：先筛选，再选班级
+
+```bash
+./bin/neu-jw class-list --grade 2023 --college 37 --major X080901 --name-contains 计算机
+./bin/neu-jw class-week --code DEMO_CLASS --date 2026-12-14
+```
+
+`class-list` 不要求填写任何筛选条件，默认查当前学期第 1 页，每页 10 条。通过 `--term`、`--page` 和 `--page-size` 修改查询范围，用 `--format json` 可取得分页总数和结构化班级记录。文本列依次为班级代码、名称、年级、学院、专业、专业方向、校区、是否排课；学校返回的名称与代码并列显示，方便用于下一次筛选。
+
+| 网页筛选项 | CLI | 校方过滤字段 |
+|---|---|---|
+| 是否存在排课 | `--scheduled yes\|no` | `SFPK` |
+| 班级代码 | `--code DEMO_CLASS` | `CODE`（精确） |
+| 班级名称 | `--name-contains 计算机` | `BJMC`（包含） |
+| 年级 | `--grade 2023` | `XZNJ` |
+| 学院 | `--college 37` | `YXDM` |
+| 专业 | `--major X080901` | `ZYDM` |
+| 专业方向 | `--direction CODE` | `ZYFXDM` |
+| 上课周次 | `--teaching-week 16,17` | `SKZC` |
+| 上课星期 | `--meeting-weekday 1,3`（周一为 1） | `SKXQ` |
+| 节次 | `--meeting-period 3-4`（也可仅设下限 `3-` 或上限 `-4`） | `JC` |
+| 校区（高级筛选） | `--campus 01` | `XQDM` |
+| 关键字（简易搜索） | `--keyword DEMO` | 班级代码或名称包含 |
+
+这些条件随 `querySetting` 发给班级列表接口，筛选发生在分页之前。班级代码和名称之外的下拉项使用校方代码，不使用中文显示名。
+
+`class-week 演示班` 是快捷写法：先在班级列表精确匹配，再取课表，不会选第一条近似匹配。多条结果先用 `class-list` 核对，再传 `--code`。这条命令也接受描述列表的筛选项。`--teaching-week`、`--meeting-weekday`、`--meeting-period` 过滤候选班级；`--date`、`--weekday`、`--period` 控制已选班级实际输出的自然周、星期和节次，两者互不替代。

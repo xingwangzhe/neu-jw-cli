@@ -11,3 +11,5 @@
 cookies.txt
 *.har
 *.private.*
+
+/node_modules/

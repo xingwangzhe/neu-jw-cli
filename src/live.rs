@@ -23,6 +23,16 @@ pub enum Query {
     Courses,
     Exams,
     Scores,
+    /// 我的成绩（按学期）
+    Grades,
+    /// 培养方案列表
+    Plans,
+    /// 方案基本信息
+    Plan,
+    /// 课组要求
+    PlanGroups,
+    /// 方案课程
+    PlanCourses,
     CalendarWeek,
     CalendarMonth,
     CalendarDay,
@@ -38,7 +48,15 @@ pub struct RequestArgs {
     query: Query,
     /// A private, owner-only mode-0600 file containing one Cookie header value.
     #[arg(long, value_name = "PRIVATE_FILE")]
-    session_file: PathBuf,
+    session_file: Option<PathBuf>,
+    /// PYFADM from plans
+    #[arg(long)]
+    plan_code: Option<String>,
+    #[arg(long,value_parser=clap::value_parser!(u32).range(1..))]
+    page: Option<u32>,
+    /// Print selected fields instead of the JSON envelope
+    #[arg(long)]
+    table: bool,
     #[arg(long, value_name = "YYYY-YYYY-N")]
     term: Option<String>,
     #[arg(long, value_name = "CODE")]
@@ -97,6 +115,85 @@ fn checked_term(value: Option<&str>) -> Result<String, String> {
     Ok(s)
 }
 
+impl Query {
+    fn route(self) -> (&'static str, Method) {
+        use Query::*;
+        match self {
+            Grades => ("/jwapp/sys/cjzhcxapp/modules/wdcj/cxwdcj.do", Method::Post),
+            Plans => (
+                "/jwapp/sys/pyfagl/modules/pyfacxcd/pyfacdxxcx.do",
+                Method::Post,
+            ),
+            Plan => (
+                "/jwapp/sys/pyfagl/modules/pyfaglepg/pyfacx.do",
+                Method::Post,
+            ),
+            PlanGroups => (
+                "/jwapp/sys/pyfagl/modules/pyfaglepg/pyfakzcx.do",
+                Method::Post,
+            ),
+            PlanCourses => (
+                "/jwapp/sys/pyfagl/modules/pyfaglepg/pyfakzkccx.do",
+                Method::Post,
+            ),
+            Term => ("/jwapp/sys/jwpubapp/modules/gg/cxmrxnxq.do", Method::Post),
+            TermWeeks => (
+                "/jwapp/sys/kbbpapp/api/schoolCalendar/getTermWeeks.do",
+                Method::Post,
+            ),
+            PersonalCampuses => (
+                "/jwapp/sys/kbapp/api/wdkbcx/getMyScheduledCampus.do",
+                Method::Post,
+            ),
+            PersonalSections => (
+                "/jwapp/sys/kbapp/api/wdkbcx/getMySectionList.do",
+                Method::Post,
+            ),
+            PersonalTimetable => (
+                "/jwapp/sys/kbapp/api/wdkbcx/getMyScheduleDetail.do",
+                Method::Post,
+            ),
+            Courses => (
+                "/jwapp/sys/homeapp/api/home/student/courses.do",
+                Method::Get,
+            ),
+            Exams => ("/jwapp/sys/homeapp/api/home/student/exams.do", Method::Get),
+            Scores => ("/jwapp/sys/homeapp/api/home/student/scores.do", Method::Get),
+            CalendarWeek => (
+                "/jwapp/sys/homeapp/api/home/teachingSchedule/classWeek.do",
+                Method::Get,
+            ),
+            CalendarMonth => (
+                "/jwapp/sys/homeapp/api/home/teachingSchedule/list.do",
+                Method::Get,
+            ),
+            CalendarDay => (
+                "/jwapp/sys/homeapp/api/home/teachingSchedule/detail.do",
+                Method::Get,
+            ),
+            Menus => ("/jwapp/sys/homeapp/api/home/menus.do", Method::Post),
+            Apps => ("/jwapp/sys/homeapp/api/home/myApps.do", Method::Post),
+            ClassTypes => (
+                "/jwapp/sys/kbapp/api/qxkbcx/getScheduleTypeList.do",
+                Method::Post,
+            ),
+            ClassDetail => (
+                "/jwapp/sys/kbapp/api/qxkbcx/getScheduleDetail.do",
+                Method::Post,
+            ),
+        }
+    }
+    pub fn endpoint(self) -> (&'static str, &'static str) {
+        let (path, method) = self.route();
+        (
+            path,
+            match method {
+                Method::Get => "GET",
+                Method::Post => "POST",
+            },
+        )
+    }
+}
 fn build(args: &RequestArgs) -> Result<Request, String> {
     use Query::*;
     let has_term = matches!(
@@ -108,6 +205,7 @@ fn build(args: &RequestArgs) -> Result<Request, String> {
             | ClassDetail
             | Courses
             | Exams
+            | Grades
             | Scores
     );
     let has_campus = matches!(
@@ -117,6 +215,13 @@ fn build(args: &RequestArgs) -> Result<Request, String> {
     let has_date = matches!(args.query, CalendarWeek | CalendarMonth | CalendarDay);
     let has_role = matches!(args.query, CalendarMonth | CalendarDay | Menus);
     for (present, allowed, name) in [
+        (
+            args.plan_code.is_some(),
+            matches!(args.query, Plan | PlanGroups | PlanCourses),
+            "plan-code",
+        ),
+        (args.page.is_some(), args.query == Plans, "page"),
+        (args.table, columns(args.query).is_some(), "table"),
         (args.term.is_some(), has_term, "term"),
         (args.campus.is_some(), has_campus, "campus"),
         (
@@ -141,53 +246,7 @@ fn build(args: &RequestArgs) -> Result<Request, String> {
             return Err(format!("--{name} does not apply to this query"));
         }
     }
-    let (path, method) = match args.query {
-        Term => ("/jwapp/sys/jwpubapp/modules/gg/cxmrxnxq.do", Method::Post),
-        TermWeeks => (
-            "/jwapp/sys/kbbpapp/api/schoolCalendar/getTermWeeks.do",
-            Method::Post,
-        ),
-        PersonalCampuses => (
-            "/jwapp/sys/kbapp/api/wdkbcx/getMyScheduledCampus.do",
-            Method::Post,
-        ),
-        PersonalSections => (
-            "/jwapp/sys/kbapp/api/wdkbcx/getMySectionList.do",
-            Method::Post,
-        ),
-        PersonalTimetable => (
-            "/jwapp/sys/kbapp/api/wdkbcx/getMyScheduleDetail.do",
-            Method::Post,
-        ),
-        Courses => (
-            "/jwapp/sys/homeapp/api/home/student/courses.do",
-            Method::Get,
-        ),
-        Exams => ("/jwapp/sys/homeapp/api/home/student/exams.do", Method::Get),
-        Scores => ("/jwapp/sys/homeapp/api/home/student/scores.do", Method::Get),
-        CalendarWeek => (
-            "/jwapp/sys/homeapp/api/home/teachingSchedule/classWeek.do",
-            Method::Get,
-        ),
-        CalendarMonth => (
-            "/jwapp/sys/homeapp/api/home/teachingSchedule/list.do",
-            Method::Get,
-        ),
-        CalendarDay => (
-            "/jwapp/sys/homeapp/api/home/teachingSchedule/detail.do",
-            Method::Get,
-        ),
-        Menus => ("/jwapp/sys/homeapp/api/home/menus.do", Method::Post),
-        Apps => ("/jwapp/sys/homeapp/api/home/myApps.do", Method::Post),
-        ClassTypes => (
-            "/jwapp/sys/kbapp/api/qxkbcx/getScheduleTypeList.do",
-            Method::Post,
-        ),
-        ClassDetail => (
-            "/jwapp/sys/kbapp/api/qxkbcx/getScheduleDetail.do",
-            Method::Post,
-        ),
-    };
+    let (path, method) = args.query.route();
     let mut params = Vec::new();
     if args.query == Term {
         params.extend([
@@ -196,7 +255,23 @@ fn build(args: &RequestArgs) -> Result<Request, String> {
             ("SFSY", "1".into()),
         ]);
     }
-    if has_term {
+    if args.query == Plans {
+        params.extend([
+            ("querySetting", "[]".into()),
+            ("pageSize", "10".into()),
+            ("pageNumber", args.page.unwrap_or(1).to_string()),
+        ]);
+    }
+    if matches!(args.query, Plan | PlanGroups | PlanCourses) {
+        params.push((
+            "PYFADM",
+            checked_code(args.plan_code.as_deref(), "plan-code")?,
+        ));
+    }
+    if args.query == Grades {
+        let term = checked_term(args.term.as_deref())?;
+        params.push(("querySetting",serde_json::json!([{"name":"XNXQDM","value":term,"builder":"m_value_equal","linkOpt":"AND"}]).to_string()));
+    } else if has_term {
         let key = if matches!(args.query, Courses | Exams | Scores) {
             "termCode"
         } else {
@@ -367,6 +442,9 @@ fn decode_wire(buf: &[u8]) -> Result<Value, Box<dyn Error>> {
     let json: Value = serde_json::from_slice(body).map_err(
         |_| "school did not return JSON; this may be a login page or an intermediary error",
     )?;
+    success(json)
+}
+pub(super) fn success(json: Value) -> Result<Value, Box<dyn Error>> {
     match json.get("code").and_then(Value::as_str) {
         Some("0") if json.get("datas").is_some_and(|data| !data.is_null()) => Ok(json),
         Some("401") => Err("school session expired (code 401); follow normal school sign-in".into()),
@@ -375,10 +453,36 @@ fn decode_wire(buf: &[u8]) -> Result<Value, Box<dyn Error>> {
     }
 }
 
-pub fn run(args: RequestArgs, mut out: impl Write) -> Result<(), Box<dyn Error>> {
-    let request = build(&args)?;
-    let cookie = read_cookie(&args.session_file)?;
-    let mut child = curl(&request)
+fn helper(mode: &str) -> Command {
+    let mut cmd = Command::new("bun");
+    cmd.arg(concat!(env!("CARGO_MANIFEST_DIR"), "/login.mjs"))
+        .arg(mode);
+    cmd
+}
+pub fn auth(mode: &str) -> Result<(), Box<dyn Error>> {
+    let status = helper(mode).status()?;
+    if !status.success() {
+        return Err("登录状态操作未完成".into());
+    }
+    Ok(())
+}
+fn saved(request: &Request) -> Result<Value, Box<dyn Error>> {
+    let data = serde_json::json!({"path":request.path,"method":match request.method{Method::Get=>"GET",Method::Post=>"POST"},"params":request.params});
+    let mut child = helper("request")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let result = serde_json::to_writer(child.stdin.take().ok_or("missing query pipe")?, &data);
+    let output = child.wait_with_output()?;
+    if !output.status.success() {
+        return Err("教务查询未完成".into());
+    }
+    result?;
+    success(serde_json::from_slice(&output.stdout)?)
+}
+fn direct(request: &Request, session_file: &Path) -> Result<Value, Box<dyn Error>> {
+    let cookie = read_cookie(session_file)?;
+    let mut child = curl(request)
         .spawn()
         .map_err(|_| "unable to run /usr/bin/curl")?;
     let mut input = child
@@ -410,20 +514,215 @@ pub fn run(args: RequestArgs, mut out: impl Write) -> Result<(), Box<dyn Error>>
         .into());
     }
     written.map_err(|_| "unable to pass private session headers")?;
-    let data = decode_wire(&bytes)?;
+    decode_wire(&bytes)
+}
+pub(super) fn class_read(
+    action: super::class_week::Action,
+    params: Vec<(&'static str, String)>,
+    session: Option<&Path>,
+) -> Result<Value, Box<dyn Error>> {
+    use super::class_week::Action::*;
+    let path = match action {
+        Term => Query::Term.route().0,
+        Weeks => Query::TermWeeks.route().0,
+        Types => Query::ClassTypes.route().0,
+        Lookup => "/jwapp/sys/kbapp/modules/qxkbcx/bjlb.do",
+        Detail => Query::ClassDetail.route().0,
+    };
+    let request = Request {
+        path,
+        method: Method::Post,
+        params,
+    };
+    match session {
+        Some(file) => direct(&request, file),
+        None => saved(&request),
+    }
+}
+pub fn run(args: RequestArgs, mut out: impl Write) -> Result<(), Box<dyn Error>> {
+    let request = build(&args)?;
+    let data = match args.session_file.as_deref() {
+        Some(path) => direct(&request, path)?,
+        None => saved(&request)?,
+    };
+    if args.table {
+        return show(args.query, &data, out);
+    }
     serde_json::to_writer_pretty(&mut out, &data)?;
     writeln!(out)?;
     Ok(())
 }
 
+fn columns(q: Query) -> Option<(&'static str, &'static str, &'static str)> {
+    use Query::*;
+    Some(match q {
+        Grades => (
+            "cxwdcj",
+            "学期 课号 课程 成绩 学分 绩点 有效",
+            "XNXQDM KCH KCM XSZCJ XF JD SFYX_DISPLAY",
+        ),
+        Plans => (
+            "pyfacdxxcx",
+            "方案代码 方案 年级 专业 最少学分",
+            "PYFADM PYFAMC NJDM_DISPLAY ZYDM_DISPLAY ZSYQXF",
+        ),
+        Plan => (
+            "pyfacx",
+            "方案代码 方案 修读类型 修读要求",
+            "PYFADM PYFAMC XDLXDM_DISPLAY XDYQ",
+        ),
+        PlanGroups => (
+            "pyfakzcx",
+            "组号 父组 课组 最少学分 修读要求",
+            "KZH FKZH KZM ZSXDXF XDYQ",
+        ),
+        PlanCourses => (
+            "pyfakzkccx",
+            "组号 课组 课号 课程 学分 性质 建议开课学期",
+            "KZH KZM KCH KCM XF KCXZDM_DISPLAY JYKKXQ",
+        ),
+        PersonalTimetable => (
+            "getMyScheduleDetail",
+            "星期 起节 末节 课程 校区 地点 周次教师地点明细",
+            "dayOfWeek beginSection endSection courseName campusName placeName weeksAndTeachers",
+        ),
+        _ => return None,
+    })
+}
+
+fn schedule_details(row: &Value) -> Option<String> {
+    for key in [
+        "titleWeekTeacherClassroomDetail",
+        "cellWeekTeacherClassroomDetail",
+    ] {
+        if let Some(entries) = row[key].as_array() {
+            let lines = entries
+                .iter()
+                .filter_map(|entry| entry.as_str().or_else(|| entry["text"].as_str()))
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>();
+            if !lines.is_empty() {
+                return Some(lines.join(" / ").replace(char::is_control, " "));
+            }
+        }
+    }
+    None
+}
+
+pub fn show(q: Query, data: &Value, mut out: impl Write) -> Result<(), Box<dyn Error>> {
+    let (key, header, fields) = columns(q).ok_or("unsupported table")?;
+    if data["code"] != "0" {
+        return Err("expected school success code 0".into());
+    }
+    let dataset = &data["datas"][key];
+    let array = if q == Query::PersonalTimetable {
+        "arrangedList"
+    } else {
+        "rows"
+    };
+    let rows = dataset[array]
+        .as_array()
+        .ok_or("unexpected response for this query")?;
+    if rows
+        .iter()
+        .any(|r| !fields.split_whitespace().any(|k| r.get(k).is_some()))
+    {
+        return Err("unrecognized row fields".into());
+    }
+    if let Some(n) = dataset["totalSize"]
+        .as_u64()
+        .filter(|n| *n > rows.len() as u64)
+    {
+        eprintln!("本页 {} 条，共 {n} 条", rows.len());
+    }
+    if q == Query::PersonalTimetable {
+        for (key, label) in [("notArrangeList", "未排课"), ("practiceList", "实践课程")] {
+            if let Some(list) = dataset[key].as_array().filter(|a| !a.is_empty()) {
+                eprintln!(
+                    "另有{}条{label}记录，请去掉 --table 查看原始数据",
+                    list.len()
+                );
+            }
+        }
+    }
+    writeln!(out, "{}", header.replace(' ', "\t"))?;
+    for r in rows {
+        let cells = fields
+            .split_whitespace()
+            .map(|k| {
+                if k == "weeksAndTeachers" {
+                    if let Some(details) = schedule_details(r) {
+                        return details;
+                    }
+                }
+                match &r[k] {
+                    Value::Null => "-".into(),
+                    Value::String(s) => s.replace(char::is_control, " "),
+                    v => v.to_string(),
+                }
+            })
+            .collect::<Vec<String>>();
+        writeln!(out, "{}", cells.join("\t"))?;
+    }
+    Ok(())
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn student_grades_use_only_the_term_filter() {
+        let mut a = example(Query::Grades);
+        assert!(build(&a).is_err());
+        a.term = Some("2026-2027-1".into());
+        let r = build(&a).unwrap();
+        assert_eq!(r.method, Method::Post);
+        assert_eq!(r.params.len(), 1);
+        assert_eq!(r.params[0].0, "querySetting");
+        assert_eq!(
+            serde_json::from_str::<Value>(&r.params[0].1).unwrap(),
+            serde_json::json!([{"name":"XNXQDM","value":"2026-2027-1","builder":"m_value_equal","linkOpt":"AND"}])
+        );
+    }
+    #[test]
+    fn plan_list_and_detail_forms_are_distinct() {
+        let mut a = example(Query::Plans);
+        assert_eq!(
+            build(&a).unwrap().params,
+            [
+                ("querySetting", "[]".into()),
+                ("pageSize", "10".into()),
+                ("pageNumber", "1".into())
+            ]
+        );
+        for q in [Query::Plan, Query::PlanGroups, Query::PlanCourses] {
+            a.query = q;
+            a.plan_code = None;
+            assert!(build(&a).is_err());
+            a.plan_code = Some("0012".into());
+            assert_eq!(build(&a).unwrap().params, [("PYFADM", "0012".into())]);
+        }
+        a.page = Some(2);
+        assert!(build(&a).is_err());
+    }
+    #[test]
+    fn tables_reject_cross_module_and_hide_unselected_fields() {
+        let d = serde_json::json!({"code":"0","datas":{"cxwdcj":{"rows":[{"KCM":"测试\n课程","XSZCJ":0,"WID":"private"}]}}});
+        let mut out = Vec::new();
+        assert!(show(Query::Plans, &d, &mut out).is_err());
+        show(Query::Grades, &d, &mut out).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("测试 课程\t0"));
+        assert!(!text.contains("private"));
+    }
 
     fn example(query: Query) -> RequestArgs {
         RequestArgs {
             query,
-            session_file: "not-opened".into(),
+            plan_code: None,
+            page: None,
+            table: false,
+            session_file: Some("not-opened".into()),
             term: None,
             campus: None,
             week: None,

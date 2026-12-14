@@ -1,30 +1,50 @@
 ---
 name: neu-jw-skill
-description: 查询或整理东北大学（NEU）本科教务系统的个人课表、班级课表与指定日期排课。适用于用户已提供的教务导出，或其有权访问的官方已登录页面；不代办选课、退课或报名。
+description: 使用本机 neu-jw 查询东北大学本科教务的个人课表、日期排课、成绩、培养方案、课组学分、考试和教学周。默认复用用户通过 neu-jw login 预先建立的教务登录态，支持学校统一认证页交互登录、显式会话文件及离线导出。只读，不代办选退课或报名。
 ---
 
-# 东北大学本科教务查询（只读）
+# 东北大学本科教务查询
 
-1. 按北京时间（Asia/Shanghai）确定范围，把「明天」「本周」换算成绝对日期。本周按周一至周日。以教务系统标注的学年学期、教学周、调停补安排为准，不用 ISO 周数替代教学周。
-2. 分清「我的课表」「班级课表」与「授课对象包含该班」。同一门课可能合班，也可能有个人选修；个人课表不能代替完整班级课表。查询班级时，在「全校课表查询 → 班级课表」选择并核对班级、学期及教学周。
-3. 用户已提供明确授权的导出文件时，优先用配套 Rust CLI。本地运行二进制的 `--help` 确认实际支持的子命令、格式和日期参数；不猜文件结构。CLI 未安装或功能未实现时，可以读取用户自己已授权的 [新教务系统](https://jwxt.neu.edu.cn/) 登录会话，或请用户提供官方导出。不能以读到页面标题、空白列表或登录页为由断言「无课」。
-4. 使用官方网站的正常登录流程，不提取密码、浏览器 Cookie 或会话令牌，不要求用户把它们粘贴到聊天或命令行。服务要求重新认证或权限不足时，停止当前路径，不尝试切换角色或改变访问控制。不要默认保存或外传课表原件、截图、学号和其他个人数据。
-5. 回答先写数据来源（个人 / 班级 / 用户导出）、日期范围和教学周，再按天列课程名、节次、校区和教室；老师与上课钟点仅在有证据时附上。区分「已核实无课」和「该日期未核实」；若只有部分数据，说明缺失范围。
+## 登录与授权
 
-界面路径或适用学期有疑问，先看[东北大学教务处的新系统启用通知](https://aao.neu.edu.cn/2026/0227/c9405a450413/page.htm)。成绩、考试、选课等模块的存在不代表 CLI 已接入；只有本地帮助列出并实际验证的功能才作为 CLI 能力。
+1. 0.5 起直接运行 `neu-jw request` 查询，默认复用预先登录的教务会话。无需扩展或常驻浏览器。需要单独验证时用 `neu-jw status`，它会检查培养方案列表访问权限。
+2. 若未登录或过期，请用户在本机运行 `neu-jw login` 并在专用校方窗口自行完成登录，等待独立查询验证成功。普通浏览器已登录不等于 CLI 已登录。不要读取用户浏览器配置、会话文件内容或收集口令。失败时说明校方验证结果，不重复尝试账号密码。
+3. 登录态仅保存在用户本机私有目录。仅当用户要求清除时执行 `neu-jw logout`，这不会注销普通浏览器。
+4. 仅在用户明确指定已有私有会话文件时附加 `--session-file 路径`，要求本人所有的 0600 普通文件。禁止静默回退。用户指定本地导出时可直接离线读取，不要求登录。
+5. 只读本人授权数据。登录失败、权限不足或响应格式异常时报告具体阻塞，不推断无课、成绩缺失或已毕业。不要切换角色、枚举编号、选退课或自动保存个人数据。
 
-## 本版 CLI
+## 常用查询
 
-- `neu-jw portal`：输出已验证的学校页面，不发网络请求。
-- `neu-jw timetable --input 课表.json --week 16 --format json`：对已规范化的课表按教学周排序，从周一列到周日；当天查询把 `--week 16` 换为 `--date YYYY-MM-DD`。
-- `neu-jw normalize --input 个人导出.json --term 学期代码 --first-monday YYYY-MM-DD`：转换已提供的个人课表接口响应。首周星期一以校历为准；不得用此命令把个人数据改标成班级数据。
-- 包内 `fixtures/` 是测试演示，不是真实课表。没有当前周的可信来源时，明确写「未核实」，不要把空数组说成教务确认无课。
+先用 `neu-jw request --help` 核对参数。默认输出 JSON，以下表格命令可去掉 --table 获取结构化数据。先查 term 确认学期，按用户指定的范围筛选。变量表示从教务返回或由用户明确提供的值。
 
-### 0.2 扩展
-- 先用 `neu-jw catalog --format json` 区分静态确认的接口与已支持的本地适配。
-- 用户提供了对应响应时，用 `neu-jw inspect courses|exams|scores|calendar-week|calendar-day|calendar-month --input 文件 --format json`（子命令位置只选一个）。不应在回答中倾倒未请求的成绩和个人字段。
-- 行政班明确加 `--class 班名`。遇到个人或另一班的输入时，不能省掉该参数绕过检查。
+```bash
+neu-jw request term
+neu-jw request personal-campuses --term "$term"
+neu-jw request personal-timetable --term "$term" --campus "$campus" --week "$week" --table
+neu-jw request grades --term "$term" --table
+neu-jw request plans --page 1 --table
+neu-jw request plan --plan-code "$plan" --table
+neu-jw request plan-groups --plan-code "$plan" --table
+neu-jw request plan-courses --plan-code "$plan" --table
+neu-jw request exams --term "$term"
+```
 
-### 0.3 联网已支持的范围
+- 课表按北京时间换算相对日期。学校教学周以校历为准，周视图可能从星期日开始。逐一核实校区，区分已排课 arrangedList、未排课 notArrangeList、实践 practiceList。表格仅显示已排课。回答写明日期、教学周、课程、节次、校区和教室。
+- 我的成绩用 grades，门户摘要用 scores。成绩为 0、缺失、无效和未公布分别处理。只展示所问课程或统计。
+- 培养方案列表每页 10 条，按年级、专业、方向和修读类型核对，使用返回的 PYFADM。按 KZH 关联课程与课组，FKZH 指向父组。注意选修要求和方向限制，不能直接累加全部方案课程或仅用成绩推断毕业资格。
+- 个人课表和行政班课表分开。班级查询仅用官方页面已确认的 CODE、KBLX，合班授课对象不代表完整行政班课表。
 
-用 `neu-jw request --help` 查固定操作和参数。仅当用户已在本机安全地提供有效的学校会话文件时，才调用 `request`。不要从其他应用取 Cookie，不在聊天收取凭证，不把完整原始数据输出给无关读者。若网络请求失败或需登录，不要把失败当无课。查班级时应先在权限范围内从官方视图验证班级记录的 CODE 和 KBLX，不能猜校区、编号或将个人课表替代。没有可核实的班级 CODE 时，可读明确提供的班级导出。
+## 离线查询
+
+`neu-jw show grades --input 文件` 等读取成功响应。门户卡片导出用 `inspect`。仅将完整学期个人课表通过 `normalize --input 文件 --term 学期 --first-monday YYYY-MM-DD` 转换，首周周一按校历核对。规范化后用 `timetable --input 文件 --date YYYY-MM-DD` 或 `--week N`，班级加 `--class 班名`。fixtures 是虚构测试数据。
+
+### 已支持按官方班名直接查
+
+登录态有效时优先用 `neu-jw class-week --class 正式班名 --date YYYY-MM-DD --format json`。日期可省略，默认北京时间今天。该命令针对指定班精确查找，按校历取覆盖周一至周日的教学周，不能用个人课表冒充。只输出请求涉及的一周，真实输出不进 Git。
+
+常用命令可简写成 `neu-jw class-week 正式班名`。如用 `--code`，取学校显示的真实班级代码。星期或节次过滤用 `--weekday 1`（周一）和 `--period 3-4`；不要把过滤后的空列表解释为整周没课。
+
+
+### 从班级列表选班
+
+班名或代码不明时，先用 `neu-jw class-list --help` 查看筛选项，调用 `class-list --format json` 按学期和筛选条件分页列出候选班级。多个结果时让用户选择，不自动取首条。选定后把记录中的 `code` 传给 `neu-jw class-week --code <CODE>`。列表筛选的 `--teaching-week`、`--meeting-weekday`、`--meeting-period` 不等于课表输出范围的 `--date`、`--weekday`、`--period`。

@@ -1,3 +1,5 @@
+mod class_list;
+mod class_week;
 mod home;
 mod live;
 
@@ -23,8 +25,25 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Read a fixed school endpoint using an explicitly supplied existing session.
+    /// 打开专用窗口，手动登录学校后保存教务登录态
+    Login,
+    /// 使用培养方案列表验证本地登录态
+    Status,
+    /// 清除本地教务登录态
+    Logout,
+    /// 复用预先登录的教务会话，直接发起只读 HTTPS 查询
     Request(live::RequestArgs),
+    /// 按班名查询包含指定日期的周一到周日的官方班级课表
+    ClassWeek(class_week::Options),
+    /// 按教务网页筛选并分页列出班级，取得代码后再查课表
+    ClassList(class_list::ListOptions),
+    /// 离线读取 request 保存的原始 JSON，输出制表符分隔的表格
+    Show {
+        #[arg(value_enum)]
+        query: live::Query,
+        #[arg(long, default_value = "-")]
+        input: PathBuf,
+    },
     /// Print verified official browser entry points without making any requests.
     Portal,
     /// List frontend-backed reference endpoints and their verification status (no network).
@@ -544,7 +563,17 @@ fn write_output(
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     match Args::parse().command {
+        Command::Login => live::auth("login"),
+        Command::Status => live::auth("status"),
+        Command::Logout => live::auth("logout"),
         Command::Request(args) => live::run(args, io::stdout().lock()),
+        Command::ClassList(args) => class_list::run(args, io::stdout().lock()),
+        Command::ClassWeek(args) => class_week::run(args, io::stdout().lock()),
+        Command::Show { query, input } => live::show(
+            query,
+            &serde_json::from_slice(&read_bytes(&input)?)?,
+            io::stdout().lock(),
+        ),
         Command::Portal => {
             let mut out = io::stdout().lock();
             writeln!(out, "教务首页 https://jwxt.neu.edu.cn/")?;

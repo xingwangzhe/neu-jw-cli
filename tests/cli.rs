@@ -819,3 +819,41 @@ fn grades_help_documents_the_filters_and_read_only_modes() {
         assert_eq!(run(&invalid).status.code(), Some(2), "{invalid:?}");
     }
 }
+
+#[test]
+fn message_help_documents_read_only_categories_and_cache_controls() {
+    let output = run(&["messages", "--help"]);
+    assert!(output.status.success());
+    let help = String::from_utf8_lossy(&output.stdout);
+    for feature in [
+        "--kind",
+        "announcement",
+        "manual",
+        "system-audit",
+        "system-reminder",
+        "--title",
+        "--body-contains",
+        "--id",
+        "--sender",
+        "--app",
+        "--read-status",
+        "--reply-status",
+        "--since",
+        "--until",
+        "--page",
+        "--page-size",
+        "--list-only",
+        "--no-download",
+        "--format",
+    ] {
+        assert!(help.contains(feature), "{feature}");
+    }
+    for invalid in [
+        vec!["messages", "--page-size", "3"],
+        vec!["messages", "--since", "2099-02-01", "--until", "2099-01-01"],
+        vec!["messages", "--list-only", "--body-contains", "DEMO"],
+        vec!["messages", "--mark-read"],
+    ] {
+        assert!(!run(&invalid).status.success(), "{invalid:?}");
+    }
+}

@@ -29,6 +29,19 @@ neu-jw free-rooms --list-values buildings
 
 结果保留教务标出的实际空闲节次和时间。同一教室可能有多个空闲时段。分页按记录而非按房间计数，默认每页 10 条。上课、考试座位数在 JSON 中分别显示，不能用考试座位数代替活动容量。此命令只查排课上的空闲，不预约教室，也不替代活动审批。
 
+## 资源消息中心
+
+```bash
+neu-jw messages --format json
+neu-jw messages --kind manual,system --list-only
+neu-jw messages --kind announcement --title 操作手册 --no-download
+neu-jw messages --since 2026-12-01 --page 1 --page-size 20 --format json
+```
+
+默认查询账号可见的公告、人工收件、系统审核消息和系统提醒，读完教务分页再筛选。`--kind system` 包含两个系统分区。可按标题、正文、消息编号、发送人、应用、日期、读状态和回复状态过滤。CLI 不标记已读、不发送或回复消息；站外跳转链接只输出，不自动访问。人工发送箱不在普通学生账号可用的读取范围内。
+
+公告正文通过独立详情接口读取，附件从教务的正式清单获取。可下载附件限制为每份 32 MiB；默认保存到 CLI 登录状态目录下的 `message-attachments/objects/`，输出绝对路径、大小、SHA-256 和下载状态。下次会校验本地文件并复用，已改动或丢失的文件重新下载。`--list-only` 不读公告详情也不查附件清单；`--no-download` 看正文和附件清单，但不下载文件。不执行、不解析文件内容；可按输出路径交给自己的 AI 阅读。
+
 ## 我的成绩与认定成绩
 
 ```bash

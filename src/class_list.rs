@@ -16,59 +16,61 @@ enum Scheduled {
 
 #[derive(Args, Default)]
 pub(super) struct Filters {
-    /// 关键字：班级代码或名称包含该文本
+    /// Match classes whose code or name contains this keyword.
     #[arg(long, value_parser = nonempty)]
     keyword: Option<String>,
-    /// 是否存在排课：yes 或 no
+    /// Filter by whether NEU reports any scheduled courses.
     #[arg(long, value_enum)]
     scheduled: Option<Scheduled>,
-    /// 班级名称包含指定文字
+    /// Match class names containing this text.
     #[arg(long, value_parser = nonempty)]
     name_contains: Option<String>,
-    /// 年级代码，如 2023
+    /// Enrollment year (e.g. 2023).
     #[arg(long, value_parser = code)]
     grade: Option<String>,
-    /// 学院代码
+    /// Academic college code, not its display name.
     #[arg(long, value_parser = code)]
     college: Option<String>,
-    /// 专业代码
+    /// Major code.
     #[arg(long, value_parser = code)]
     major: Option<String>,
-    /// 专业方向代码
+    /// Specialization or study-track code.
     #[arg(long, value_parser = code)]
     direction: Option<String>,
-    /// 校区代码（网页高级筛选）
+    /// Campus code from the NEU advanced filters.
     #[arg(long, value_delimiter = ',', value_parser = code)]
     campus: Vec<String>,
-    /// 上课周次（校历周，逗号分隔）
+    /// Filter records by NEU teaching week; use commas for multiple weeks.
     #[arg(long = "teaching-week", value_delimiter = ',', value_parser = clap::value_parser!(u16).range(1..))]
     weeks: Vec<u16>,
-    /// 上课星期（周一=1，周日=7，逗号分隔）
+    /// Filter records by weekday (Monday=1, Sunday=7); use commas for multiple days.
     #[arg(long = "meeting-weekday", value_delimiter = ',', value_parser = clap::value_parser!(u8).range(1..=7))]
     weekdays: Vec<u8>,
-    /// 查询列表时的节次：N、N-M、N-（仅下限）、-M（仅上限）
+    /// Filter class records by period. Use N, N-M, N- (minimum), or -M (maximum).
     #[arg(long = "meeting-period", allow_hyphen_values = true, value_parser = parse_range)]
     meeting_period: Option<PeriodRange>,
 }
 
 #[derive(Args)]
 pub(super) struct ListOptions {
-    /// 班级代码（精确）
+    /// Match one official class code exactly.
     #[arg(long, value_parser = code)]
     code: Option<String>,
     #[command(flatten)]
     filters: Filters,
-    /// 学年学期代码，默认教务当前学期
+    /// Academic term code (e.g. 2026-2027-1); defaults to the current term.
     #[arg(long, value_parser = code)]
     term: Option<String>,
-    /// 班级列表页码（从 1 开始）
+    /// Page number, starting at 1.
     #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..))]
     page: u32,
-    /// 每页条数
+    /// Number of records per page (1-100).
     #[arg(long, default_value_t = 10, value_parser = clap::value_parser!(u32).range(1..=100))]
     page_size: u32,
+    /// Output format: text for reading, JSON for automation.
     #[arg(long, value_enum, default_value = "text")]
     format: Format,
+    /// Linux only: use a private mode-0600 file instead of the saved session.
     #[arg(long, value_hint=clap::ValueHint::FilePath)]
     session_file: Option<PathBuf>,
 }

@@ -13,37 +13,39 @@ use std::{
 
 #[derive(Args)]
 pub(super) struct Options {
-    /// 正式班名，例如「演示班」
-    #[arg(value_name = "班名", conflicts_with_all = ["class", "code"])]
+    /// Exact class name as displayed by NEU.
+    #[arg(value_name = "CLASS_NAME", conflicts_with_all = ["class", "code"])]
     name: Option<String>,
-    /// 正式班名（保留 --class 旧写法）
-    #[arg(long, value_name = "班名", conflicts_with = "code")]
+    /// Exact class name; a compatibility alias for the positional class name.
+    #[arg(long, value_name = "CLASS_NAME", conflicts_with = "code")]
     class: Option<String>,
-    /// 学校显示的班级代码（替代班名）
-    #[arg(long, value_name = "代码")]
+    /// Official class code from class-list; use instead of the class name.
+    #[arg(long, value_name = "CODE")]
     code: Option<String>,
-    /// 学校学期代码；默认由教务系统查询
+    /// Academic term code; defaults to the term reported by NEU.
     #[arg(long)]
     term: Option<String>,
     #[command(flatten)]
     filters: class_list::Filters,
     #[command(flatten)]
     week: WeekOptions,
+    /// Linux only: use a private mode-0600 file instead of the saved session.
     #[arg(long, value_hint=clap::ValueHint::FilePath)]
     session_file: Option<PathBuf>,
 }
 
 #[derive(Args)]
 pub(super) struct WeekOptions {
-    /// 指定该周中的任意日期（北京时间）；默认今天
+    /// Any date in the output week (YYYY-MM-DD); defaults to today in UTC+08:00.
     #[arg(long)]
     date: Option<NaiveDate>,
-    /// 只看指定星期：周一=1，周日=7
+    /// Limit the timetable to one weekday: Monday=1, Sunday=7.
     #[arg(long, value_parser = clap::value_parser!(u8).range(1..=7))]
     weekday: Option<u8>,
-    /// 只看与指定节次重叠的课程，例如 3 或 3-4
-    #[arg(long, value_name = "节次")]
+    /// Show timetable entries overlapping this period or range (e.g. 3 or 3-4).
+    #[arg(long, value_name = "PERIOD")]
     period: Option<String>,
+    /// Output format: text for reading, JSON for automation.
     #[arg(long, value_enum, default_value = "text")]
     format: Format,
 }

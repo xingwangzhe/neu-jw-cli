@@ -7,26 +7,28 @@ use std::{error::Error, io::Write, path::PathBuf, time::SystemTime};
 
 #[derive(Args)]
 pub(super) struct Options {
-    /// 识别学校官网图片校历的说明与日期，不需要登录
+    /// Read the public NEU calendar image using OCR; no sign-in required.
     #[arg(long, conflicts_with_all=["term","week","session_file"])]
     official: bool,
-    /// 识别已保存的校历图片（须与 --official 一起使用，不联网）
+    /// Read a saved JPEG or PNG without network access. Requires --official.
     #[arg(long, requires = "official", value_name = "FILE", value_hint=clap::ValueHint::FilePath)]
     image: Option<PathBuf>,
-    /// 学年学期代码，默认教务当前学期
+    /// Academic term code (e.g. 2026-2027-1); defaults to the current term.
     #[arg(long, value_parser=class_list::code)]
     term: Option<String>,
-    /// 只查包含指定日期的教学周（YYYY-MM-DD）
+    /// Show the week containing this YYYY-MM-DD date, or classify the day with --official.
     #[arg(long, conflicts_with_all=["week","today"])]
     date: Option<NaiveDate>,
-    /// 只查指定教学周
+    /// Show one numbered teaching week (authenticated calendar only).
     #[arg(long, conflicts_with="today", value_parser=clap::value_parser!(u16).range(1..))]
     week: Option<u16>,
-    /// 只查北京时间今天所在的教学周
+    /// Select today in China Standard Time (UTC+08:00).
     #[arg(long)]
     today: bool,
+    /// Output format: text for reading, JSON for automation.
     #[arg(long, value_enum, default_value = "text")]
     format: Format,
+    /// Linux only: use a private mode-0600 file instead of the saved session.
     #[arg(long, value_hint=clap::ValueHint::FilePath)]
     session_file: Option<PathBuf>,
 }

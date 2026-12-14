@@ -469,3 +469,32 @@ fn completion_is_offline_and_keeps_the_platform_executable_name() {
     assert_eq!(invalid.status.code(), Some(2));
     assert!(invalid.stdout.is_empty());
 }
+
+#[test]
+fn top_level_and_subcommand_help_are_english_and_include_examples() {
+    let top = run(&["--help"]);
+    assert_eq!(top.status.code(), Some(0));
+    let text = String::from_utf8(top.stdout).unwrap();
+    assert!(text.contains("Read-only Northeastern University"));
+    assert!(!text.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)));
+
+    for (command, clue) in [
+        ("request", "allowed fields"),
+        ("class-week", "schedule output"),
+        ("class-list", "before pagination"),
+        ("calendar", "no sign-in required"),
+        ("room-list", "building code"),
+        ("room-week", "exact name"),
+        ("teacher-list", "staff code"),
+        ("teacher-week", "every campus"),
+    ] {
+        let out = run(&[command, "--help"]);
+        assert_eq!(out.status.code(), Some(0), "{command}");
+        let text = String::from_utf8(out.stdout).unwrap();
+        assert!(text.contains(clue), "{command}: missing {clue}");
+        assert!(
+            !text.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)),
+            "{command}"
+        );
+    }
+}

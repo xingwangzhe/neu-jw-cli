@@ -1,4 +1,4 @@
-use super::{Format, class_list, class_week::Action, live, plain};
+use super::{Format, class_list, class_week::Action, live, plain, reference};
 use chrono::{DateTime, NaiveDate, NaiveDateTime};
 use clap::Args;
 use serde::{Deserialize, Serialize};
@@ -11,7 +11,7 @@ pub(super) struct Options {
     #[arg(long, conflicts_with_all=["term","week","session_file"])]
     official: bool,
     /// Read a saved JPEG or PNG without network access. Requires --official.
-    #[arg(long, requires = "official", value_name = "FILE", value_hint=clap::ValueHint::FilePath)]
+    #[arg(long, requires = "official", conflicts_with_all=["refresh","offline"], value_name = "FILE", value_hint=clap::ValueHint::FilePath)]
     image: Option<PathBuf>,
     /// Academic term code (e.g. 2026-2027-1); defaults to the current term.
     #[arg(long, value_parser=class_list::code)]
@@ -25,6 +25,8 @@ pub(super) struct Options {
     /// Select today in China Standard Time (UTC+08:00).
     #[arg(long)]
     today: bool,
+    #[command(flatten)]
+    cache: reference::Flags,
     /// Output format: text for reading, JSON for automation.
     #[arg(long, value_enum, default_value = "text")]
     format: Format,
@@ -44,7 +46,7 @@ struct SchoolWeek {
     term: String,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 struct Week {
     number: u16,
     name: String,
@@ -110,6 +112,106 @@ fn selected(weeks: &[Week], date: Option<NaiveDate>, number: Option<u16>) -> Vec
         .collect()
 }
 
+#[derive(Serialize, Deserialize)]
+struct TermCalendar {
+    term: String,
+    weeks: Vec<Week>,
+}
+
+fn current(today: NaiveDate, v: &TermCalendar) -> bool {
+    valid_weeks(&v.weeks)
+        && v.weeks.first().is_some_and(|w| w.start_date <= today)
+        && v.weeks.last().is_some_and(|w| today <= w.end_date)
+}
+
+fn valid_weeks(weeks: &[Week]) -> bool {
+    !weeks.is_empty()
+        && weeks
+            .iter()
+            .all(|w| w.number > 0 && !w.name.trim().is_empty() && w.start_date <= w.end_date)
+        && weeks
+            .windows(2)
+            .all(|w| w[0].number < w[1].number && w[0].end_date < w[1].start_date)
+}
+
+fn fetch_weeks(term: &str, session: Option<&std::path::Path>) -> Result<Vec<Week>, Box<dyn Error>> {
+    let mut response = live::class_read(Action::Weeks, vec![("XNXQDM", term.to_owned())], session)?;
+    checked_weeks(
+        serde_json::from_value(response["datas"]["getTermWeeks"].take())?,
+        term,
+    )
+}
+
+fn term_data(
+    term: Option<String>,
+    flags: reference::Flags,
+    session: Option<&std::path::Path>,
+    today: NaiveDate,
+) -> Result<(TermCalendar, reference::Metadata), Box<dyn Error>> {
+    if let Some(term) = term {
+        let key = format!("term-{term}");
+        let (weeks, meta) = reference::get(
+            &key,
+            flags,
+            "NEU teaching weeks",
+            |v: &Vec<Week>| valid_weeks(v),
+            || fetch_weeks(&term, session),
+        )?;
+        return Ok((TermCalendar { term, weeks }, meta));
+    }
+    reference::get(
+        "current-term",
+        flags,
+        "NEU current teaching calendar",
+        |v| current(today, v),
+        || {
+            let term = class_list::term(None, session)?;
+            let (result, _) = term_data(Some(term), flags, session, today)?;
+            Ok(result)
+        },
+    )
+}
+
+pub(super) fn refresh_terms() -> reference::RefreshResults {
+    let flags = reference::Flags {
+        refresh: true,
+        offline: false,
+    };
+    let today = match beijing_date(SystemTime::now()) {
+        Ok(x) => x,
+        Err(e) => return vec![("teaching-weeks".into(), Err(e))],
+    };
+    let active = term_data(None, flags, None, today);
+    let key = active.as_ref().ok().map(|(c, _)| c.term.clone());
+    let mut result = vec![("teaching-weeks".into(), active.map(|_| ()))];
+    if let Ok(files) = reference::root().and_then(|dir| Ok(std::fs::read_dir(dir)?)) {
+        let mut terms = files
+            .filter_map(Result::ok)
+            .filter_map(|file| {
+                let name = file.file_name().into_string().ok()?;
+                let term = name.strip_prefix("term-")?.strip_suffix(".json")?;
+                let parts = term.split('-').collect::<Vec<_>>();
+                (parts.len() == 3
+                    && parts[0].len() == 4
+                    && parts[1].len() == 4
+                    && parts[2].len() == 1
+                    && parts.iter().all(|p| p.bytes().all(|b| b.is_ascii_digit())))
+                .then(|| term.to_owned())
+            })
+            .collect::<Vec<_>>();
+        terms.sort();
+        for term in terms {
+            if key.as_deref() != Some(term.as_str()) {
+                result.push((
+                    format!("teaching-weeks-{term}"),
+                    term_data(Some(term), flags, None, today).map(|_| ()),
+                ));
+            }
+        }
+    }
+    result
+}
+
 pub(super) fn run(args: Options, mut out: impl Write) -> Result<(), Box<dyn Error>> {
     let date = if args.today {
         Some(beijing_date(SystemTime::now())?)
@@ -117,13 +219,17 @@ pub(super) fn run(args: Options, mut out: impl Write) -> Result<(), Box<dyn Erro
         args.date
     };
     if args.official {
-        return super::calendar_image::run(args.image.as_deref(), date, args.format, out);
+        if let Some(path) = args.image.as_deref() {
+            return super::calendar_image::run(Some(path), date, args.format, out);
+        }
+        return super::calendar_image::cached(date, args.format, args.cache, out);
     }
-    let session = args.session_file.as_deref();
-    let term = class_list::term(args.term, session)?;
-    let mut response = live::class_read(Action::Weeks, vec![("XNXQDM", term.clone())], session)?;
-    let raw = serde_json::from_value(response["datas"]["getTermWeeks"].take())?;
-    let weeks = checked_weeks(raw, &term)?;
+    let today = beijing_date(SystemTime::now())?;
+    let (TermCalendar { term, mut weeks }, meta) =
+        term_data(args.term, args.cache, args.session_file.as_deref(), today)?;
+    for row in &mut weeks {
+        row.is_current = row.start_date <= today && today <= row.end_date;
+    }
     let current_week = weeks.iter().find(|w| w.is_current).map(|w| w.number);
     let result = selected(&weeks, date, args.week);
     if result.is_empty() {
@@ -136,6 +242,7 @@ pub(super) fn run(args: Options, mut out: impl Write) -> Result<(), Box<dyn Erro
     match args.format {
         Format::Text => {
             writeln!(out, "东北大学校历｜{term}｜共 {} 个教学周", weeks.len())?;
+            writeln!(out, "来源：{} ({})", meta.source, meta.updated)?;
             writeln!(out, "教学周\t开始日期\t结束日期\t状态")?;
             for week in result {
                 writeln!(
@@ -156,7 +263,7 @@ pub(super) fn run(args: Options, mut out: impl Write) -> Result<(), Box<dyn Erro
             serde_json::to_writer_pretty(
                 &mut out,
                 &json!({"source":"neu-school-calendar","term":term,
-                "total_weeks":weeks.len(),"current_week":current_week,"date":date,"weeks":result}),
+                "reference":meta,"total_weeks":weeks.len(),"current_week":current_week,"date":date,"weeks":result}),
             )?;
             writeln!(out)?;
         }

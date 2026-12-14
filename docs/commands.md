@@ -12,9 +12,17 @@ neu-jw request bell-times
 
 `bell-times` 对应教务首页「作息时间」表，默认返回响应中的所有校区，不需要学期参数。校区可填原名（如 `浑南校区`）或省略 `校区` 后缀（如 `浑南`），不能传校区代码。节次从 1 起，可传 `3` 或闭区间 `3-4`。接口给的是课间通用起止时间，不是某门课在某天的临时调整。
 
-有登录态时默认向教务首页发请求，3 秒内收到可用数据就采用；未登录、会话过期、网络不通、响应无效或超时，则使用编译进 CLI 的 2026-12-14 快照。无需判断用户是否位于校园网。用 `--offline` 直接看快照，用 `--live-only` 禁止回退。JSON 的 `source` 为 `neu-homepage-bell-times`（实时）或 `bundled-snapshot`（预存）；只有预存结果的 `snapshot_date` 为日期，实时结果为 `null`。
+默认读本机基础 JSON。首次可用 `neu-jw --init-cache` 释放全部预置 JSON；没有初始化时按需复制。用 `bell-times --refresh` 请求最新作息并原子替换本机文件，`--live-only` 是兼容别名，`--offline` 禁止联网。网络失败、会话过期或数据结构无效时不覆盖旧文件。JSON 中 `reference.source`、`updated`、`origin` 标明来源和日期。
 
 用 `request bell-times` 可获取服务端原始 JSON；它仍需登录，不回退到快照。
+
+## 基础数据刷新
+
+`neu-jw --refresh` 刷新作息、校历、教学周、教室目录及校区、教学楼、教室类型、节次字典。有些接口需要先登录。每份 JSON 单独校验替换，部分失败时退出码非零，成功项照常更新。
+
+`room-directory --contains 教室名 --format json` 只查基础名录，支持 `--campus`、`--building`、`--refresh`、`--offline`。它不返回教学周排课或空闲情况。原 `room-list`、`room-week` 和 `free-rooms` 的占用查询仍实时。只查校区等字典用 `free-rooms --list-values buildings --refresh`（或 `campuses`、`room-types`、`periods`）。
+
+`calendar --official --refresh` 从学校官网重新读取并识别学年校历；`calendar --refresh` 更新教务教学周。校历输出标识覆盖范围，不以旧学年回答新日期。
 
 ## 空闲教室（学生）
 

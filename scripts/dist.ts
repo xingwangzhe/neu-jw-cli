@@ -94,6 +94,7 @@ async function pack(platform: string) {
     await cp(join(root,"licenses"),join(stage,"licenses"),{recursive:true});
     await copyFile(join(root,"README.md"),join(stage,"README.md"));
     await writeFile(join(stage,"licenses","Node-LICENSE.txt"),await download(`https://raw.githubusercontent.com/nodejs/node/${version}/LICENSE`,1024*1024));
+    await cp(join(root,"data","reference"),join(stage,"reference"),{recursive:true});
     await mkdir(join(stage,"models"));
     for (const asset of Object.keys(models)) await copyFile(join(root,"models",asset),join(stage,"models",asset));
     run([bundleNode,join(runtime,"login.js"),"runtime-self-test"],tmp);
@@ -107,7 +108,10 @@ async function pack(platform: string) {
     }
     const blank = join(tmp,"中文 空登录状态");
     await mkdir(blank);
-    const env = {...process.env,XDG_STATE_HOME:blank};
+    const env = {...process.env,XDG_STATE_HOME:blank,NEU_JW_CACHE_DIR:join(tmp,"reference-config")};
+    run([program,"--init-cache"],tmp,env);
+    run([program,"bell-times","--offline"],tmp,env);
+    run([program,"room-directory","--offline","--contains","B"],tmp,env);
     if (!run([program,"status"],tmp,env,1).stderr.includes("neu-jw login")) throw Error("Missing no-session diagnostic");
     const calendar = JSON.parse(run([program,"calendar","--official","--image",join(root,"fixtures","calendar-ocr-demo.png"),"--format","json"],tmp,env).stdout.toString());
     if (calendar.source!=="local-calendar-image" || !calendar.grid_verified ||
@@ -115,7 +119,11 @@ async function pack(platform: string) {
         !calendar.date_ranges.some((r:{name:string;start_date:string;end_date:string})=>r.name==="寒假" && r.start_date==="2027-01-17" && r.end_date==="2027-02-27")) throw Error("Calendar OCR smoke test failed");
     const archive = join(out,archiveName(platform));
     await rm(archive,{force:true});
-    run(["tar",windows?"-acf":"-czf",archive,"-C",parent,name]);
+    // The Windows bsdtar argv may use a legacy codepage. Unicode is passed
+    // only as the process working directory, not as an argv path.
+    const stagedArchive = archiveName(platform);
+    run(["tar",windows?"-acf":"-czf",stagedArchive,name],parent);
+    await copyFile(join(parent,stagedArchive),archive);
     await writeFile(archive+".sha256",`${await sha(archive)}  ${basename(archive)}\n`);
     console.log(archive);
   } finally { await rm(tmp,{recursive:true,force:true}); }

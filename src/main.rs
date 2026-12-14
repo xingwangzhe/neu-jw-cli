@@ -11,6 +11,7 @@ mod home;
 mod live;
 mod messages;
 mod paths;
+mod reference;
 mod room;
 mod study_plans;
 mod teacher;
@@ -35,11 +36,18 @@ const INPUT_LIMIT: u64 = 32 * 1024 * 1024;
     about = "Read-only Northeastern University timetable, exam and calendar queries.",
     after_long_help = "Run neu-jw <command> --help for arguments and examples.
 Use --format json where available for automation.",
-    version
+    version,
+    arg_required_else_help = true
 )]
 struct Args {
+    /// Install all shipped reference JSON files into the user configuration directory without network access.
+    #[arg(long, conflicts_with = "refresh")]
+    init_cache: bool,
+    /// Refresh every stable reference dataset. Does not fetch or cache private records.
+    #[arg(long)]
+    refresh: bool,
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[derive(Subcommand)]
@@ -122,6 +130,8 @@ enum Command {
         after_long_help = "All filters are optional and run before pagination.\nExample: neu-jw room-list --campus 00 --capacity 30-60 --format json\nPass the returned code to neu-jw room-week --code."
     )]
     RoomList(room::ListOptions),
+    /// Search the cached classroom inventory (without schedules or availability).
+    RoomDirectory(room::DirectoryOptions),
     /// Show the Monday-to-Sunday schedule for a selected classroom.
     #[command(
         after_long_help = "Choose one classroom by its exact name or --code (see room-list).\nExample: neu-jw room-week --code 000081A05 --date 2026-12-14 --format json"
@@ -676,7 +686,20 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if live::query_help(&args, io::stdout().lock())? {
         return Ok(());
     }
-    let command = Args::parse_from(args).command;
+    let args = Args::parse_from(args);
+    if args.init_cache {
+        if args.command.is_some() {
+            return Err("--init-cache is a root option".into());
+        }
+        return reference::init(io::stdout().lock());
+    }
+    if args.refresh {
+        if args.command.is_some() {
+            return Err("Use --refresh after a subcommand for a targeted refresh".into());
+        }
+        return reference::refresh_all(io::stdout().lock());
+    }
+    let command = args.command.ok_or("Provide a command or --refresh")?;
     let mut stdout = io::BufWriter::with_capacity(32 * 1024, io::stdout().lock());
     let out = &mut stdout;
     match command {
@@ -706,6 +729,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Command::Request(args) => live::run(args, out),
         Command::FreeRooms(args) => free_rooms::run(args, out),
         Command::RoomList(args) => room::list(args, out),
+        Command::RoomDirectory(args) => room::directory(args, out),
         Command::TeacherList(args) => teacher::list(args, out),
         Command::TeacherWeek(args) => teacher::week(args, out),
         Command::RoomWeek(args) => room::week(args, out),

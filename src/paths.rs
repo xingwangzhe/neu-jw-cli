@@ -78,6 +78,18 @@ pub(super) fn models() -> Result<PathBuf, Box<dyn Error>> {
     Layout::current()?.models()
 }
 
+pub(super) fn reference_seed(file: &str) -> Result<Option<PathBuf>, Box<dyn Error>> {
+    let layout = Layout::current()?;
+    let bundled = layout.bin_dir.join("reference").join(file);
+    if bundled.is_file() {
+        return Ok(Some(bundled));
+    }
+    Ok(layout
+        .development
+        .map(|root| root.join("data/reference").join(file))
+        .filter(|path| path.is_file()))
+}
+
 fn state_override(value: Option<OsString>) -> Result<Option<PathBuf>, Box<dyn Error>> {
     let path = value.filter(|v| !v.is_empty()).map(PathBuf::from);
     if path.as_ref().is_some_and(|p| !p.is_absolute()) {

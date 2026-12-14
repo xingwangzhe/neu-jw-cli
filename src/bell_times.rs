@@ -1,10 +1,8 @@
-use super::{Format, class_list, class_week, live, plain};
+use super::{Format, class_list, class_week, live, plain, reference};
 use chrono::NaiveTime;
 use clap::Args;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-const SNAPSHOT_DATE: &str = "2026-12-14";
-const SNAPSHOT: &str = include_str!("../data/bell-times-2026-12-14.json");
 
 use std::{collections::BTreeMap, error::Error, io::Write, path::PathBuf};
 
@@ -19,18 +17,14 @@ pub(super) struct Options {
     /// Output format: text for reading, JSON for automation.
     #[arg(long, value_enum, default_value = "text")]
     format: Format,
-    /// Use the bundled snapshot without making a network request.
-    #[arg(long, conflicts_with_all = ["live_only", "session_file"])]
-    offline: bool,
-    /// Require a live response; report an error rather than using the snapshot.
-    #[arg(long)]
-    live_only: bool,
+    #[command(flatten)]
+    cache: reference::Flags,
     /// Linux only: use a private mode-0600 file instead of the saved session.
     #[arg(long, value_hint=clap::ValueHint::FilePath)]
     session_file: Option<PathBuf>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Entry {
     campus_name: String,
@@ -132,18 +126,39 @@ fn campus_short(name: &str) -> &str {
     name.strip_suffix("校区").unwrap_or(name)
 }
 
+fn load(
+    flags: reference::Flags,
+    session: Option<&std::path::Path>,
+) -> Result<(Vec<Campus>, reference::Metadata), Box<dyn Error>> {
+    let (entries, meta) = reference::get(
+        "bell-times",
+        flags,
+        "NEU homepage",
+        |rows: &Vec<Entry>| normalize(rows.clone()).is_ok(),
+        || {
+            let mut res = live::bell_times(session)?;
+            Ok(serde_json::from_value(res["datas"].take())?)
+        },
+    )?;
+    Ok((normalize(entries)?, meta))
+}
+
+pub(super) fn refresh() -> Result<(), Box<dyn Error>> {
+    load(
+        reference::Flags {
+            refresh: true,
+            offline: false,
+        },
+        None,
+    )
+    .map(|_| ())
+}
+
 pub(super) fn run(args: Options, mut out: impl Write) -> Result<(), Box<dyn Error>> {
-    let live_result = (!args.offline).then(|| {
-        let mut response = live::bell_times(args.session_file.as_deref())?;
-        normalize(serde_json::from_value(response["datas"].take())?)
-    });
-    let (mut campuses, from_snapshot) = match live_result {
-        Some(Ok(campuses)) => (campuses, false),
-        Some(Err(err)) if args.live_only => return Err(err),
-        _ => (normalize(serde_json::from_str(SNAPSHOT)?)?, true),
-    };
+    let (mut campuses, meta) = load(args.cache, args.session_file.as_deref())?;
+    let from_snapshot = meta.source != "live";
     let source = if from_snapshot {
-        "bundled-snapshot"
+        meta.source
     } else {
         "neu-homepage-bell-times"
     };
@@ -178,8 +193,9 @@ pub(super) fn run(args: Options, mut out: impl Write) -> Result<(), Box<dyn Erro
                 &mut out,
                 &json!({
                     "source": source,
-                    "snapshot_date": from_snapshot.then_some(SNAPSHOT_DATE),
+                    "snapshot_date": from_snapshot.then_some(&meta.updated),
                     "timezone": "Asia/Shanghai",
+                    "reference": meta,
                     "campuses": campuses
                 }),
             )?;
@@ -188,7 +204,7 @@ pub(super) fn run(args: Options, mut out: impl Write) -> Result<(), Box<dyn Erro
         Format::Text => {
             writeln!(out, "NEU class-period times (Asia/Shanghai)")?;
             if from_snapshot {
-                writeln!(out, "Source: bundled snapshot ({SNAPSHOT_DATE})")?;
+                writeln!(out, "Source: {} ({})", meta.source, meta.updated)?;
             } else {
                 writeln!(out, "Source: live NEU homepage")?;
             }

@@ -392,6 +392,95 @@ fn grid_days(img: &RgbImage, ranges: &[(&str, DateRange)]) -> Option<Vec<Day>> {
     Some(days)
 }
 
+fn annual(
+    flags: super::reference::Flags,
+    expected: NaiveDate,
+) -> Result<(serde_json::Value, super::reference::Metadata), Box<dyn Error>> {
+    super::reference::get(
+        "annual-calendar",
+        flags,
+        PAGE,
+        |v: &serde_json::Value| {
+            let Some(days) = v["days"].as_array() else {
+                return false;
+            };
+            v["grid_verified"] == true
+                && days.iter().any(|row| row["date"] == expected.to_string())
+                && v["date_ranges"].as_array().is_some_and(|r| r.len() == 4)
+        },
+        || {
+            let mut out = Vec::new();
+            run(None, None, Format::Json, &mut out)?;
+            Ok(serde_json::from_slice(&out)?)
+        },
+    )
+}
+
+pub(super) fn refresh() -> Result<(), Box<dyn Error>> {
+    annual(
+        super::reference::Flags {
+            refresh: true,
+            offline: false,
+        },
+        super::calendar::beijing_date(std::time::SystemTime::now())?,
+    )
+    .map(|_| ())
+}
+
+pub(super) fn cached(
+    date: Option<NaiveDate>,
+    format: Format,
+    flags: super::reference::Flags,
+    mut out: impl Write,
+) -> Result<(), Box<dyn Error>> {
+    let expected = date.unwrap_or(super::calendar::beijing_date(std::time::SystemTime::now())?);
+    let (mut data, meta) = annual(flags, expected)?;
+    if let Some(date) = date {
+        data["date"] = data["days"]
+            .as_array()
+            .and_then(|days| days.iter().find(|row| row["date"] == date.to_string()))
+            .cloned()
+            .ok_or("Date not covered by calendar")?;
+        data["days"] = serde_json::Value::Null;
+    }
+    match format {
+        Format::Json => {
+            data["reference"] = serde_json::to_value(meta)?;
+            serde_json::to_writer_pretty(&mut out, &data)?;
+            writeln!(out)?;
+        }
+        Format::Text => {
+            writeln!(out, "校历图片识别｜{} ({})", meta.source, meta.updated)?;
+            writeln!(out, "原图：{}", data["image_url"].as_str().unwrap_or("-"))?;
+            if let Some(rows) = data["date_ranges"].as_array() {
+                for row in rows {
+                    writeln!(
+                        out,
+                        "{}\t{} 至 {}",
+                        row["name"].as_str().unwrap_or("-"),
+                        row["start_date"].as_str().unwrap_or("-"),
+                        row["end_date"].as_str().unwrap_or("-")
+                    )?;
+                }
+            }
+            if let Some(d) = date {
+                writeln!(
+                    out,
+                    "{d}｜第 {} 周｜{}（节假日以学校通知为准）",
+                    data["date"]["week"],
+                    data["date"]["kind"].as_str().unwrap_or("-")
+                )?;
+            }
+            writeln!(
+                out,
+                "\n图下注释（OCR 原文）\n{}",
+                data["notes_ocr"].as_str().unwrap_or("")
+            )?;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn run(
     input: Option<&Path>,
     date: Option<NaiveDate>,

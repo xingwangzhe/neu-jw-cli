@@ -26,7 +26,7 @@ flowchart TD
     S --> H
     H -->|公告附件| C["本机 SHA-256 缓存"]
     H --> O["文本、表格或 JSON"]
-    CLI -->|无需登录| P["官网校历图、内置作息表和离线导出"]
+    CLI -->|无需登录| P["本机配置目录中的基础 JSON 与离线导出"]
     P --> O
 ```
 
@@ -36,6 +36,7 @@ flowchart TD
 | --- | --- |
 | 班级、教室、教师课表 | `class-list` / `class-week`、`room-list` / `room-week`、`teacher-list` / `teacher-week` |
 | 个人课表和空闲教室 | `request personal-timetable`、`free-rooms` |
+| 教室基础名录（不含排课） | `room-directory` |
 | 教学周、官网校历、作息 | `calendar`、`calendar --official`、`bell-times` |
 | 考试、成绩和认定成绩 | `exams`、`grades`、`grades --recognized` |
 | 培养方案、逐门课程与学业进度 | `study-plans`、`academic-report` |
@@ -43,6 +44,14 @@ flowchart TD
 | 读取已有导出 | `show`、`inspect`、`normalize`、`timetable` |
 
 `neu-jw <命令> --help` 查看筛选项。命令参数和示例见[命令参考](https://github.com/xingwangzhe/neu-jw-cli/blob/main/docs/commands.md)，下载、校验和构建见[安装说明](https://github.com/xingwangzhe/neu-jw-cli/blob/main/docs/install.md)。另见[浏览器兼容矩阵](https://github.com/xingwangzhe/neu-jw-cli/blob/main/docs/browsers.md)。
+
+## 基础数据缓存
+
+发布包的 `reference/` 是独立 JSON，不编入二进制。解压后运行 `neu-jw --init-cache`，把九份预置数据复制到当前用户的配置目录；已有文件不覆盖。首次查询也可以按需初始化。
+
+- 默认优先读本机。子命令的 `--refresh` 重新查询并验证该项；`neu-jw --refresh` 刷新全部基础数据。任一项失败时保留该项原缓存，成功项仍更新。
+- 基础数据包括作息、官方学年校历、教学周、校区、教学楼、教室类型、节次、教室名录。教室名录不含排课状态。校历超出覆盖日期不当作现行校历；可用 `--offline` 禁止联网。
+- 个人成绩、考试、培养方案、学业报告、消息正文和实时排课、空闲教室不进基础缓存。公告附件仍走独立的私有哈希缓存。
 
 ## 安全检查
 

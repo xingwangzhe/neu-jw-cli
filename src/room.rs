@@ -2,7 +2,7 @@ use super::{
     Format,
     class_list::{PeriodRange, code, join, nonempty, parse_range, setting, term},
     class_week::{Action, Scope, Target, WeekOptions, render_week},
-    live, plain,
+    live, plain, reference,
 };
 use clap::{Args, ValueEnum};
 use serde::{Deserialize, Serialize};
@@ -90,6 +90,145 @@ pub(super) struct ListOptions {
     /// Linux only: use a private mode-0600 file instead of the saved session.
     #[arg(long, value_hint=clap::ValueHint::FilePath)]
     session_file: Option<PathBuf>,
+}
+
+#[derive(Args)]
+pub(super) struct DirectoryOptions {
+    /// Match a case-insensitive substring of room name or code.
+    #[arg(long, value_parser=nonempty)]
+    contains: Option<String>,
+    /// Filter by exact campus code.
+    #[arg(long, value_parser=code)]
+    campus: Option<String>,
+    /// Filter by exact building code.
+    #[arg(long, value_parser=code)]
+    building: Option<String>,
+    #[command(flatten)]
+    cache: reference::Flags,
+    /// Output format: text or JSON.
+    #[arg(long, value_enum, default_value = "text")]
+    format: Format,
+}
+
+#[derive(Serialize, Deserialize)]
+struct DirectoryRoom {
+    code: String,
+    name: String,
+    campus: String,
+    campus_name: Option<String>,
+    building: Option<String>,
+    building_name: Option<String>,
+    floor: Option<Value>,
+    room_type: Option<String>,
+    room_type_name: Option<String>,
+    capacity: Option<Value>,
+}
+
+fn directory_data(
+    flags: reference::Flags,
+) -> Result<(Vec<DirectoryRoom>, reference::Metadata), Box<dyn Error>> {
+    reference::get(
+        "rooms",
+        flags,
+        "NEU classroom directory",
+        |rooms: &Vec<DirectoryRoom>| {
+            let mut codes = std::collections::BTreeSet::new();
+            !rooms.is_empty()
+                && rooms.iter().all(|r| {
+                    !r.code.trim().is_empty()
+                        && r.code.len() <= 96
+                        && !r.code.chars().any(char::is_control)
+                        && !r.name.trim().is_empty()
+                        && codes.insert(&r.code)
+                })
+        },
+        || {
+            let term = term(None, None)?;
+            let filters = Filters::default();
+            let mut expected = None;
+            let mut rows = Vec::new();
+            for page in 1..=100 {
+                let result = filters.fetch(&term, None, None, page, 100, None)?;
+                if result.total_size != *expected.get_or_insert(result.total_size)
+                    || result.rows.is_empty()
+                    || rows.len() + result.rows.len() > result.total_size
+                {
+                    return Err(
+                        "Classroom directory changed mid-pagination; cache unchanged".into(),
+                    );
+                }
+                rows.extend(result.rows.into_iter().map(|r| DirectoryRoom {
+                    code: r.code,
+                    name: r.name,
+                    campus: r.campus,
+                    campus_name: r.campus_name,
+                    building: r.building,
+                    building_name: r.building_name,
+                    floor: r.floor,
+                    room_type: r.room_type,
+                    room_type_name: r.room_type_name,
+                    capacity: r.capacity,
+                }));
+                if rows.len() == result.total_size {
+                    rows.sort_by(|a, b| a.code.cmp(&b.code));
+                    return Ok(rows);
+                }
+            }
+            Err("Classroom directory exceeds safe pagination limit; cache unchanged".into())
+        },
+    )
+}
+
+pub(super) fn directory(args: DirectoryOptions, mut out: impl Write) -> Result<(), Box<dyn Error>> {
+    let (mut rooms, meta) = directory_data(args.cache)?;
+    let filter = args.contains.map(|v| v.to_lowercase());
+    rooms.retain(|r| {
+        args.campus.as_ref().is_none_or(|v| v == &r.campus)
+            && args
+                .building
+                .as_ref()
+                .is_none_or(|v| r.building.as_ref() == Some(v))
+            && filter.as_ref().is_none_or(|v| {
+                r.code.to_lowercase().contains(v) || r.name.to_lowercase().contains(v)
+            })
+    });
+    match args.format {
+        Format::Text => {
+            writeln!(
+                out,
+                "Classroom directory | {} | {}",
+                meta.source, meta.updated
+            )?;
+            writeln!(out, "Code\tName\tCampus\tBuilding\tCapacity")?;
+            for r in rooms {
+                writeln!(
+                    out,
+                    "{}\t{}\t{}\t{}\t{}",
+                    plain(&r.code),
+                    plain(&r.name),
+                    label(Some(&r.campus), r.campus_name.as_deref()),
+                    label(r.building.as_deref(), r.building_name.as_deref()),
+                    scalar(r.capacity.as_ref())
+                )?;
+            }
+        }
+        Format::Json => {
+            serde_json::to_writer_pretty(
+                &mut out,
+                &json!({"reference":meta,"total":rooms.len(),"rooms":rooms}),
+            )?;
+            writeln!(out)?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn refresh_directory() -> Result<(), Box<dyn Error>> {
+    directory_data(reference::Flags {
+        refresh: true,
+        offline: false,
+    })
+    .map(|_| ())
 }
 
 #[derive(Args)]

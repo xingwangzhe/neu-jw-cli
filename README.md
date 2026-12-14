@@ -8,6 +8,7 @@
 | --- | --- |
 | **作息时间**：各校区每一节的上、下课时间 | `bell-times` |
 | **全校课表**：先找班级、教室或教师，再看一周排课 | `class-list` / `class-week`、`room-list` / `room-week`、`teacher-list` / `teacher-week` |
+| **空闲教室**：按校区、楼栋、日期和节次查空闲时段 | `free-rooms` |
 | **校历**：当前教学周、指定日期所在周、官网图上的寒暑假 | `calendar`、`calendar --official` |
 | **我的考试**：分学期看考试时间、考场、座位和说明 | `exams` |
 | **个人课表、成绩和培养方案** | `request personal-timetable`、`request grades`、`request plans` |
@@ -30,6 +31,7 @@
 
 ./neu-jw class-week 演示班
 ./neu-jw room-list --name-contains 双馨苑
+./neu-jw free-rooms --campus 浑南 --period 5-6
 ./neu-jw teacher-list --name-contains TEACHER_NAME
 
 ./neu-jw exams

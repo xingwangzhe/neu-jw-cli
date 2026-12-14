@@ -4,6 +4,7 @@ mod calendar_image;
 mod class_list;
 mod class_week;
 mod exams;
+mod free_rooms;
 mod home;
 mod live;
 mod paths;
@@ -80,6 +81,11 @@ enum Command {
         after_long_help = "Uses the NEU homepage with a 3-second online budget; falls back to the bundled snapshot. No term is required.\nExamples:\n  neu-jw bell-times\n  neu-jw bell-times --campus CAMPUS_NAME --period 3-4 --format json"
     )]
     BellTimes(bell_times::Options),
+    /// Search the school's student free-room listings by date and period.
+    #[command(
+        after_long_help = "Examples:\n  neu-jw free-rooms --list-values buildings\n  neu-jw free-rooms --campus 01 --building 0105 --period 5-6 --format json\nThis is a read-only search, not a room reservation."
+    )]
+    FreeRooms(free_rooms::Options),
     /// Filter and page through classrooms.
     #[command(
         after_long_help = "All filters are optional and run before pagination.\nExample: neu-jw room-list --campus 00 --capacity 30-60 --format json\nPass the returned code to neu-jw room-week --code."
@@ -661,6 +667,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Command::Status => live::auth("status"),
         Command::Logout => live::auth("logout"),
         Command::Request(args) => live::run(args, io::stdout().lock()),
+        Command::FreeRooms(args) => free_rooms::run(args, io::stdout().lock()),
         Command::RoomList(args) => room::list(args, io::stdout().lock()),
         Command::TeacherList(args) => teacher::list(args, io::stdout().lock()),
         Command::TeacherWeek(args) => teacher::week(args, io::stdout().lock()),

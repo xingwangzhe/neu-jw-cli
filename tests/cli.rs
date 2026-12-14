@@ -661,3 +661,42 @@ fn every_request_has_its_own_english_help_and_only_applicable_options() {
     let timetable = help("personal-timetable");
     assert!(timetable.contains("--campus <CODE> (required)") && timetable.contains("--week"));
 }
+
+#[test]
+fn free_room_help_and_invalid_ranges_are_available_offline() {
+    let output = run(&["free-rooms", "--help"]);
+    assert!(output.status.success());
+    let help = String::from_utf8_lossy(&output.stdout);
+    for flag in [
+        "--campus",
+        "--building",
+        "--room-type",
+        "--name-contains",
+        "--date",
+        "--start-period",
+        "--end-period",
+        "--period",
+        "--page",
+        "--page-size",
+        "--list-values",
+        "--format",
+    ] {
+        assert!(help.contains(flag), "{flag}");
+    }
+    for args in [
+        vec!["free-rooms", "--period", "12-13"],
+        vec!["free-rooms", "--start-period", "9", "--end-period", "3"],
+        vec!["free-rooms", "--period", "1-3", "--end-period", "4"],
+        vec!["free-rooms", "--page", "0"],
+        vec![
+            "free-rooms",
+            "--list-values",
+            "buildings",
+            "--date",
+            "2099-12-14",
+        ],
+    ] {
+        let out = run(&args);
+        assert!(!out.status.success(), "{args:?}");
+    }
+}

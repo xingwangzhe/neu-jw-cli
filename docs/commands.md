@@ -16,6 +16,19 @@ neu-jw request bell-times
 
 用 `request bell-times` 可获取服务端原始 JSON；它仍需登录，不回退到快照。
 
+## 空闲教室（学生）
+
+```bash
+neu-jw free-rooms --campus 浑南 --period 5-6
+neu-jw free-rooms --campus 01 --building 0105 --date 2026-12-14 --start-period 5 --end-period 6 --page 2 --page-size 10 --format json
+neu-jw free-rooms --name-contains B118
+neu-jw free-rooms --list-values buildings
+```
+
+支持页面上的 7 个筛选项：校区、教学楼、教室类型、名称、日期、开始节次和结束节次。校区、楼栋、教室类型可填教务代码或显示名称；校区名也可省略「校区」。用 `--list-values campuses|buildings|room-types|periods` 查代码。日期默认北京时间当天，节次默认第 1–12 节，教室类型默认与网页相同的理论课教室；`--room-type all` 不限制类型。
+
+结果保留教务标出的实际空闲节次和时间。同一教室可能有多个空闲时段。分页按记录而非按房间计数，默认每页 10 条。上课、考试座位数在 JSON 中分别显示，不能用考试座位数代替活动容量。此命令只查排课上的空闲，不预约教室，也不替代活动审批。
+
 ## 我的考试
 
 ```bash

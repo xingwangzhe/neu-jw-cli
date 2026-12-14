@@ -44,3 +44,8 @@
 ### 我的考试
 
 独立页面通过 `POST /jwapp/sys/wdkwapp/api/wdks/queryMyExamArrangeMent.do` 提交表单 `XNXQDM`。成功数据位于 `datas.queryMyExamArrangeMent`，包含 `arranged`、`notArranged`、`showkeys` 和 `stuInfo`。CLI 从两类安排中提取课程、考试类型、时间、考场和备注等字段，未公开的字段不填；`stuInfo` 只用于读取完成场数。它不是首页摘要 `exams.do`，也不调用补考报名接口。
+
+
+### 空闲教室查询（学生）
+
+`POST /jwapp/sys/kxjas/modules/kxjscxxs/cxkxjs.do` 使用 `XXXQDM`、`JXLDM`、`JASLXDM`、`JASMC`、`KXRQ`、`KSJC`、`JSJC`，并提交网页对应的 `querySetting`。可选字段未设置时不发送。网页的「更多条件」只控制这 7 个字段是否显示。接口返回 `datas.cxkxjs.rows` 的完整匹配列表，分页在客户端进行。CLI 不把隐藏的模型字段当成可用筛选项。

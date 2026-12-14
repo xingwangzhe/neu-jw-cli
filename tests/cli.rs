@@ -1,0 +1,251 @@
+use serde_json::Value;
+use std::{
+    io::Write,
+    process::{Command, Stdio},
+};
+
+fn run(args: &[&str]) -> std::process::Output {
+    Command::new(env!("CARGO_BIN_EXE_neu-jw"))
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+fn json(output: &std::process::Output) -> Value {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn exact_week_is_chronological_and_filters_courses() {
+    let o = run(&[
+        "timetable",
+        "--input",
+        "fixtures/demo.json",
+        "--week",
+        "3",
+        "--format",
+        "json",
+    ]);
+    let j = json(&o);
+    assert_eq!(j["scope"]["name"], "演示班");
+    assert_eq!(j["days"].as_array().unwrap().len(), 7);
+    assert_eq!(j["days"][1]["classes"][0]["course"], "数据结构");
+    assert_eq!(j["days"][3]["classes"][0]["course"], "操作系统");
+    assert_eq!(j["days"][0]["date"], "2099-09-21");
+    assert!(j["days"][2]["classes"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn exact_date_and_scope_are_preserved() {
+    let o = run(&[
+        "timetable",
+        "--input",
+        "fixtures/demo.json",
+        "--date",
+        "2099-09-22",
+        "--format",
+        "json",
+    ]);
+    let j = json(&o);
+    assert_eq!(j["week"], 3);
+    assert_eq!(j["days"].as_array().unwrap().len(), 1);
+    assert_eq!(j["days"][0]["classes"][0]["room"], "A101");
+}
+
+#[test]
+fn rejects_conflicting_flags_and_out_of_range_week() {
+    for arg in [
+        vec!["--week", "0"],
+        vec!["--week", "61"],
+        vec!["--week", "3", "--date", "2099-09-22"],
+    ] {
+        let mut args = vec!["timetable", "--input", "fixtures/demo.json"];
+        args.extend(arg);
+        assert!(!run(&args).status.success());
+    }
+}
+
+#[test]
+fn normalized_api_preserves_sunday_two_distinct_rooms_and_parity() {
+    let o = run(&[
+        "normalize",
+        "--input",
+        "fixtures/personal-api-demo.json",
+        "--term",
+        "demo",
+        "--first-monday",
+        "2099-09-07",
+    ]);
+    let j = json(&o);
+    assert_eq!(j["scope"]["kind"], "personal");
+    assert_eq!(j["entries"].as_array().unwrap().len(), 3);
+    assert_eq!(j["entries"][0]["weekday"], 2);
+    assert_eq!(j["entries"][0]["room"], "A101");
+    assert_eq!(j["entries"][1]["weeks"], serde_json::json!([4, 6]));
+    assert_eq!(j["entries"][1]["room"], "B202");
+    assert_eq!(j["entries"][2]["weekday"], 7);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_neu-jw"))
+        .args(["timetable", "--week", "3", "--format", "json"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(&o.stdout).unwrap();
+    let pipe = child.wait_with_output().unwrap();
+    let parsed = json(&pipe);
+    assert_eq!(parsed["days"][1]["classes"][0]["room"], "A101");
+    assert_eq!(parsed["days"][6]["classes"][0]["room"], "C303");
+}
+
+#[test]
+fn portal_contains_only_expected_official_routes() {
+    let o = run(&["portal"]);
+    assert!(o.status.success());
+    let lines = String::from_utf8(o.stdout).unwrap();
+    assert!(lines.contains("https://jwxt.neu.edu.cn/jwapp/sys/kbapp/*default/index.do#/qxkbcx"));
+    assert!(lines.contains("https://jwxt.neu.edu.cn/jwapp/sys/kbapp/*default/index.do#/wdkb"));
+}
+
+#[test]
+fn wrong_input_schema_never_silently_becomes_no_classes() {
+    let o = run(&[
+        "timetable",
+        "--input",
+        "fixtures/personal-api-demo.json",
+        "--week",
+        "1",
+    ]);
+    assert!(!o.status.success());
+    let error = String::from_utf8(o.stderr).unwrap();
+    assert!(error.contains("native API responses must be converted"));
+    assert!(!error.contains("演示老师"));
+}
+
+#[test]
+fn exact_class_gate_rejects_other_and_personal() {
+    let o = run(&[
+        "timetable",
+        "--input",
+        "fixtures/demo.json",
+        "--class",
+        "演示班",
+        "--week",
+        "3",
+        "--format",
+        "json",
+    ]);
+    assert_eq!(json(&o)["days"][0]["weekday"], 1);
+    assert!(
+        !run(&[
+            "timetable",
+            "--input",
+            "fixtures/demo.json",
+            "--class",
+            "演示班",
+            "--week",
+            "3"
+        ])
+        .status
+        .success()
+    );
+    let p = Command::new(env!("CARGO_BIN_EXE_neu-jw"))
+        .args(["timetable", "--class", "演示班", "--week", "3"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut p = p;
+    let mut mock: Value = serde_json::from_str(include_str!("../fixtures/demo.json")).unwrap();
+    mock["scope"] = serde_json::json!({"kind":"personal"});
+    p.stdin
+        .take()
+        .unwrap()
+        .write_all(mock.to_string().as_bytes())
+        .unwrap();
+    assert!(!p.wait_with_output().unwrap().status.success());
+}
+
+#[test]
+fn catalogs_frontend_routes_without_promising_live_class_access() {
+    let j = json(&run(&["catalog", "--format", "json"]));
+    assert_eq!(j["network_enabled"], false);
+    let rows = j["endpoints"].as_array().unwrap();
+    assert_eq!(rows.len(), 10);
+    assert!(
+        rows.iter()
+            .all(|e| e["path"].as_str().unwrap().starts_with("/jwapp/sys/"))
+    );
+    let class = rows
+        .iter()
+        .find(|e| e["kind"] == "class-timetable")
+        .unwrap();
+    assert!(class["evidence"].as_str().unwrap().contains("not verified"));
+}
+
+fn inspect_stdin(kind: &str, fixture: &str) -> std::process::Output {
+    let mut p = Command::new(env!("CARGO_BIN_EXE_neu-jw"))
+        .args(["inspect", kind, "--format", "json"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    p.stdin
+        .take()
+        .unwrap()
+        .write_all(fixture.as_bytes())
+        .unwrap();
+    p.wait_with_output().unwrap()
+}
+
+#[test]
+fn handles_course_exam_score_and_calendar_exports_as_local() {
+    let d = r#"{"code":"0","datas":[{"courseName":"演示课"}]}"#;
+    for kind in [
+        "courses",
+        "exams",
+        "scores",
+        "calendar-day",
+        "calendar-month",
+    ] {
+        let v = json(&inspect_stdin(kind, d));
+        assert_eq!(v["dataset"], kind);
+        assert_eq!(v["source"], "local-export");
+        assert_eq!(v["records"][0]["courseName"], "演示课");
+    }
+    let week = json(&inspect_stdin(
+        "calendar-week",
+        r#"{"code":"0","datas":{"classWeek":16}}"#,
+    ));
+    assert_eq!(week["class_week"], 16);
+}
+
+#[test]
+fn refutes_failed_or_malformed_exports_and_keeps_valid_empty_results() {
+    for fixture in [
+        "<html>login</html>",
+        r#"{"code":"401","datas":[]}"#,
+        r#"{"code":"0","datas":null}"#,
+        r#"{"code":0,"datas":[]}"#,
+        r#"{"code":"0","datas":[1]}"#,
+    ] {
+        let o = inspect_stdin("courses", fixture);
+        assert!(!o.status.success());
+        assert!(o.stdout.is_empty());
+    }
+    assert_eq!(
+        json(&inspect_stdin("courses", r#"{"code":"0","datas":[]}"#))["records"],
+        serde_json::json!([])
+    );
+    assert!(
+        !inspect_stdin("class-timetable", r#"{"code":"0","datas":[]}"#)
+            .status
+            .success()
+    );
+}

@@ -1,0 +1,31 @@
+# 东北大学新教务：从菜单到请求
+
+2026 年 12 月 14 日核查。界面来自已登录学生主页；接口来自教务站点实际加载的 [主页 JS 分包](https://jwxt.neu.edu.cn/jwapp/sys/homeapp/home/umi.c0e3fcc9.js)，使用本机 REA 7.1.0 做静态分析，再核对请求定义与调用位置。没有执行学校前端脚本的副本、重放登录态请求或提取会话。
+
+## 顶栏、应用入口与页面卡片
+
+以下路径均以 `https://jwxt.neu.edu.cn/jwapp/sys/homeapp/` 为前缀。这里的“对应”是前端调用证据，不表示已经成功用独立客户端请求。
+
+| 页面可见栏目 | 前端对应请求 | 用途 |
+| --- | --- | --- |
+| 顶栏导航、切换页面 | `api/home/menus.do` | 加载当前角色菜单；客户端按 `menuPath` 查找菜单和已打开页面 |
+| 我的应用 | `api/home/myApps.do` | 返回应用入口；不是各应用的数据接口 |
+| 我的课表 | `api/home/student/getMyScheduleDetail.do` | 学生主页的个人排课，另有校区与节次查询 |
+| 我的课程 | `api/home/student/courses.do` | 当前学生的课程 |
+| 我的考试安排 | `api/home/student/exams.do` | 当前学生考试安排 |
+| 我的成绩 | `api/home/student/scores.do` | 主页成绩卡，不能当作综合查询模块的完整数据 |
+| 学业生涯导航 | `api/home/student/academic-career-navigation.do`、`academic-career-term.do`、`academic-career-matter.do` | 导航、学期和事项；后三者均在 `api/home/student/` 下 |
+| 学习日程 | `api/home/teachingSchedule/classWeek.do`、`list.do`、`detail.do` | 教学周、月事件列表、日详情 |
+| 公告／消息 | `api/home/announcement.do`、`api/home/messages_pc.do` | 首页展示所用的公告和消息 |
+
+主页确实亮出了“网上选课管理”“学业监测统计”“成绩综合查询”“我的考试”“课程替代及认定”“消息中心”“实验选课”。这一步只确认了入口可见；这些独立模块自己的接口尚未逐一打开、读取响应核实。不要把上表的主页卡片接口直接当作独立模块的接口。
+
+## 班级课表是另一条查询链
+
+[全校课表查询](https://jwxt.neu.edu.cn/jwapp/sys/kbapp/*default/index.do#/qxkbcx) 属于 `kbapp`，不是上表的 `homeapp`。它先按当前角色展示可用课表类型，选择班级后从列表取得标识，再读取该班级课表。未取得演示班 的班级查询结果；“我的课表”两条结果不能证明全班安排。
+
+## 后续 CLI 边界
+
+优先验证课表、课程、考试、成绩、学习日程这五类读操作。每接一项先证实请求方法、作用范围、响应字段和错误／空值语义；设置写入、切换身份、退出、标记已读、选退课不纳入只读 CLI。本轮没有把未联调的接口标成已支持，也没有更新 CLI 的联网能力。
+
+主页分包 SHA-256：`f210585c8e2366f911fb8db90cc72038b5a5506f4fbea0d72c8ab5f00389fc6a`。

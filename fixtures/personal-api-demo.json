@@ -1,0 +1,26 @@
+{
+  "datas": {
+    "getMyScheduleDetail": {
+      "arrangedList": [
+        {
+          "courseName": "数据结构",
+          "courseCode": "DEMO-01",
+          "dayOfWeek": "2",
+          "beginSection": 5,
+          "endSection": "6",
+          "campusName": "演示校区",
+          "placeName": "演示备用室",
+          "titleWeekTeacherClassroomDetail": ["1-3周演示老师 演示校区 A101", "4-6周(双)演示老师 演示校区 B202"]
+        },
+        {
+          "courseName": "操作系统",
+          "dayOfWeek": 7,
+          "beginSection": 2,
+          "endSection": 2,
+          "campusName": "演示校区",
+          "cellWeekTeacherClassroomDetail": [{"text": "1、3、5周演示老师 演示校区 C303"}]
+        }
+      ]
+    }
+  }
+}

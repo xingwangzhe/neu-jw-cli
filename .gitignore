@@ -1,0 +1,13 @@
+/target/
+*.private.json
+*.private.csv
+
+# Local builds, credentials, and private exports
+/bin/
+.env
+.env.*
+*.session
+*.cookies
+cookies.txt
+*.har
+*.private.*

@@ -15,6 +15,7 @@
 | 我的考试安排 | `api/home/student/exams.do` | 当前学生考试安排 |
 | 我的成绩 | `api/home/student/scores.do` | 主页成绩卡，不能当作综合查询模块的完整数据 |
 | 学业生涯导航 | `api/home/student/academic-career-navigation.do`、`academic-career-term.do`、`academic-career-matter.do` | 导航、学期和事项；后三者均在 `api/home/student/` 下 |
+| 作息时间 | `api/dzhome/querySectionInfo.do` | 首页预加载的各校区节次时间 |
 | 学习日程 | `api/home/teachingSchedule/classWeek.do`、`list.do`、`detail.do` | 教学周、月事件列表、日详情 |
 | 公告／消息 | `api/home/announcement.do`、`api/home/messages_pc.do` | 首页展示所用的公告和消息 |
 
@@ -22,7 +23,7 @@
 
 ## 班级课表是另一条查询链
 
-[全校课表查询](https://jwxt.neu.edu.cn/jwapp/sys/kbapp/*default/index.do#/qxkbcx) 属于 `kbapp`，不是上表的 `homeapp`。它先按当前角色展示可用课表类型，选择班级后从列表取得标识，再读取该班级课表。班级列表为 `POST /jwapp/sys/kbapp/modules/qxkbcx/bjlb.do`：`XNXQDM`、`pageSize`、`pageNumber` 及可选的 `querySetting`。同一路径传 `*searchMeta=1` 可核对搜索模型（接口的筛选字段见 [README](../README.md#班级列表先筛选再选班级)）。由选中的班级列表记录取得 CODE、XQDM，课表类型取自 getScheduleTypeList，最后读 getScheduleDetail；不以个人课表代替班级课表。
+[全校课表查询](https://jwxt.neu.edu.cn/jwapp/sys/kbapp/*default/index.do#/qxkbcx) 属于 `kbapp`，不是上表的 `homeapp`。它先按当前角色展示可用课表类型，选择班级后从列表取得标识，再读取该班级课表。班级列表为 `POST /jwapp/sys/kbapp/modules/qxkbcx/bjlb.do`：`XNXQDM`、`pageSize`、`pageNumber` 及可选的 `querySetting`。同一路径传 `*searchMeta=1` 可核对搜索模型（接口的筛选字段见 [命令参考](commands.md#班级列表先筛选再选班级)）。由选中的班级列表记录取得 CODE、XQDM，课表类型取自 getScheduleTypeList，最后读 getScheduleDetail；不以个人课表代替班级课表。
 
 ## 后续 CLI 边界
 
@@ -35,3 +36,6 @@
 教师课表类型由权限列表确认是 `02` / `qxkbcx-jskb` / `lslb`。`POST /jwapp/sys/kbapp/modules/qxkbcx/lslb.do` 提交学期、分页及可选 `querySetting`；在相同路径用 `*searchMeta=1` 查看筛选模型。从教师列表取得 `CODE` 后，以该代码、`KBLX=02` 和学期查询 `/jwapp/sys/kbapp/api/qxkbcx/getMyScheduledCampus.do`，再按返回的校区和教学周读取 `getScheduleDetail`。教师列表明确标记未排课、校区列表也为空时，CLI 才返回空周课表。
 
 `calendar` 用 `cxmrxnxq.do` 解析默认学期，再从 `POST /jwapp/sys/kbbpapp/api/schoolCalendar/getTermWeeks.do` 按 `XNXQDM` 读取教学周起止日期及 `curWeek`。公开模式 `calendar --official` 独立访问学校官网 `xl.htm`，动态定位校历正文图片，提取图下注释；两种模式不会相互覆盖日期数据。
+
+
+首页「作息时间」使用 `GET /jwapp/sys/homeapp/api/dzhome/querySectionInfo.do`，无请求参数。校方首页预加载响应，点击按钮后将其渲染为各校区表格。`datas` 每条记录含 `campusName`、`sectionName`、`startTime` 和 `endTime`。`id` 是记录标识，并不是节次编号；`bell-times` 从节次显示名读出编号，按校区独立排序。这个接口不是个人课表的 `getMySectionList.do`，后者用于界面节次布局。

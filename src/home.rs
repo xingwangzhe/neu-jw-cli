@@ -51,7 +51,7 @@ fn describe(q: super::live::Query) -> Endpoint {
         CalendarWeek => &["rq"],
         CalendarMonth | CalendarDay => &["rq", "lxdm"],
         Menus => &["userType"],
-        Apps | ClassTypes => &[],
+        Apps | ClassTypes | BellTimes => &[],
         ClassDetail => &[
             "CODE (from authorized class lookup)",
             "KBLX",
@@ -64,6 +64,7 @@ fn describe(q: super::live::Query) -> Endpoint {
         PersonalCampuses | PersonalSections | PersonalTimetable | Grades | Plans | Plan
         | PlanGroups | PlanCourses => "browser-observed; independent CLI unverified",
         ClassDetail => "frontend-static; class response not verified",
+        BellTimes => "browser-observed; live CLI verified",
         _ => "frontend-static",
     };
     let adapter = match q {
@@ -72,6 +73,7 @@ fn describe(q: super::live::Query) -> Endpoint {
         PersonalTimetable => "show / normalize",
         Grades | Plans | Plan | PlanGroups | PlanCourses => "show",
         ClassDetail => "timetable --class (normalized export only)",
+        BellTimes => "bell-times (normalized listing)",
         _ => "request (JSON)",
     };
     Endpoint {

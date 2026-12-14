@@ -188,7 +188,7 @@ fn lessons(detail: &ClassDetail, day: NaiveDate) -> Vec<Lesson> {
     selected
 }
 
-fn parse_period(value: &str) -> Result<(u8, u8), &'static str> {
+pub(super) fn parse_period(value: &str) -> Result<(u8, u8), &'static str> {
     let (start, end) = value.split_once('-').unwrap_or((value, value));
     match (start.parse::<u8>(), end.parse::<u8>()) {
         (Ok(a), Ok(b)) if (1..=24).contains(&a) && (a..=24).contains(&b) => Ok((a, b)),

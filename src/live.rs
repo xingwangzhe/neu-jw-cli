@@ -47,6 +47,8 @@ pub enum Query {
     CalendarMonth,
     /// Homepage calendar events for a day. Requires --date and --role.
     CalendarDay,
+    /// Raw homepage class-period times across campuses. No query arguments.
+    BellTimes,
     /// Menus visible to a role in the signed-in session. Requires --role.
     Menus,
     /// Applications visible to the signed-in account.
@@ -189,6 +191,10 @@ impl Query {
             ),
             CalendarDay => (
                 "/jwapp/sys/homeapp/api/home/teachingSchedule/detail.do",
+                Method::Get,
+            ),
+            BellTimes => (
+                "/jwapp/sys/homeapp/api/dzhome/querySectionInfo.do",
                 Method::Get,
             ),
             Menus => ("/jwapp/sys/homeapp/api/home/menus.do", Method::Post),
@@ -568,6 +574,19 @@ pub(super) fn class_read(
         None => saved(&request),
     }
 }
+pub(super) fn bell_times(session: Option<&Path>) -> Result<Value, Box<dyn Error>> {
+    let (path, method) = Query::BellTimes.route();
+    let request = Request {
+        path,
+        method,
+        params: Vec::new(),
+    };
+    match session {
+        Some(file) => direct(&request, file),
+        None => saved(&request),
+    }
+}
+
 pub fn run(args: RequestArgs, mut out: impl Write) -> Result<(), Box<dyn Error>> {
     let request = build(&args)?;
     let data = match args.session_file.as_deref() {

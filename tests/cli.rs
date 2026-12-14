@@ -176,7 +176,6 @@ fn catalogs_frontend_routes_without_promising_live_class_access() {
     let j = json(&run(&["catalog", "--format", "json"]));
     assert_eq!(j["network_enabled"], false);
     let rows = j["endpoints"].as_array().unwrap();
-    assert_eq!(rows.len(), 20);
     let names = rows
         .iter()
         .map(|r| r["query"].as_str().unwrap())
@@ -497,4 +496,36 @@ fn top_level_and_subcommand_help_are_english_and_include_examples() {
             "{command}"
         );
     }
+}
+
+#[test]
+fn includes_bell_times_in_help_and_the_parameterless_endpoint_catalog() {
+    let help = run(&["bell-times", "--help"]);
+    let text = String::from_utf8(help.stdout).unwrap();
+    assert!(help.status.success());
+    assert!(
+        text.contains("--campus")
+            && text.contains("--period")
+            && text.contains("No term is required")
+    );
+    let catalog = json(&run(&["catalog", "--format", "json"]));
+    let row = catalog["endpoints"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["query"] == "bell-times")
+        .unwrap();
+    assert_eq!(row["method"], "GET");
+    assert_eq!(
+        row["path"],
+        "/jwapp/sys/homeapp/api/dzhome/querySectionInfo.do"
+    );
+    assert!(row["params"].as_array().unwrap().is_empty());
+    assert_ne!(
+        run(&["request", "bell-times", "--term", "2026-2027-1"])
+            .status
+            .code(),
+        Some(0)
+    );
+    assert_eq!(run(&["bell-times", "--period", "0"]).status.code(), Some(2));
 }

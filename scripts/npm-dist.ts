@@ -60,8 +60,45 @@ try {
   } else if (mode==="smoke" && p && Object.hasOwn(target,p) && node) {
     const packageFile = (suffix: string) => join(out,"xingwangzhe-neu-jw"+suffix+"-"+version+".tgz");
     await writeFile(join(tmp,"package.json"), '{"private":true}');
-    run([...npm,"install","--offline","--ignore-scripts","--no-audit","--no-fund",
-      packageFile(""),packageFile("-"+p)],tmp);
+    const requestedTarballs = new Set<string>();
+    // Serve the five package manifests locally. Only the matching native
+    // tarball exists: requesting any other binary is a selection failure.
+    const registry = Bun.serve({
+      hostname: "127.0.0.1", port: 0,
+      fetch(request, server) {
+        const path = decodeURIComponent(new URL(request.url).pathname);
+        if (path.startsWith("/bundle/")) {
+          const platform = path.slice("/bundle/".length);
+          requestedTarballs.add(platform);
+          return platform === p
+            ? new Response(Bun.file(packageFile("-"+p)))
+            : new Response(null, {status: 404});
+        }
+        const platform = path.slice(("/"+name+"-").length);
+        if (!path.startsWith("/"+name+"-") || !Object.hasOwn(target,platform))
+          return new Response(null,{status:404});
+        const [os,cpu] = target[platform as keyof typeof target];
+        const child = name+"-"+platform;
+        return Response.json({name:child,"dist-tags":{latest:version},versions:{
+          [version]:{name:child,version,os:[os],cpu:[cpu],...(os==="linux"?{libc:["glibc"]}:{}),
+            dist:{tarball:new URL("/bundle/"+platform,server.url).href}},
+        }});
+      },
+    });
+    try {
+      await writeFile(join(tmp,".npmrc"),`@xingwangzhe:registry=${registry.url.href}\n`);
+      const install = Bun.spawn({
+        cmd:[...npm,"install","--ignore-scripts","--no-audit","--no-fund","--fetch-retries=0",
+          "--fetch-timeout=30000","--cache",join(tmp,"npm-cache"),"--registry",registry.url.href,packageFile("")],
+        cwd:tmp, stdout:"pipe", stderr:"pipe", timeout:120_000,
+      });
+      const [stdout,stderr,code] = await Promise.all([
+        new Response(install.stdout).text(),new Response(install.stderr).text(),install.exited,
+      ]);
+      if (code!==0) throw Error("npm auto-selection failed: "+stdout+stderr);
+      if (requestedTarballs.size!==1 || !requestedTarballs.has(p))
+        throw Error("Wrong tarball selection: "+[...requestedTarballs].join(", "));
+    } finally { await registry.stop(true); }
     const scope=join(tmp,"node_modules","@xingwangzhe");
     const launcher=join(scope,"neu-jw","neu-jw.js");
     const runtime=join(scope,"neu-jw-"+p,"bundle","runtime");
@@ -70,7 +107,7 @@ try {
     if (run([node,launcher,"--version"],tmp,env).trim()!=="neu-jw "+version) throw Error("npm launcher version mismatch");
     run([node,launcher,"bell-times","--offline"],tmp,env);
     run([bundledNode,join(runtime,"login.js"),"runtime-self-test"],tmp,env);
-    console.log("npm install and CLI verified for "+p);
+    console.log("npm selected the correct platform package and verified the CLI for "+p);
   } else if (mode==="platform" && p && Object.hasOwn(target,p)) {
     const [os,cpu] = target[p as keyof typeof target];
     if (os !== process.platform || cpu !== process.arch) throw Error("Platform bundle must be tested on a matching runner");

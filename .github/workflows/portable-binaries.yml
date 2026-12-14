@@ -97,13 +97,13 @@ jobs:
           path: dist/npm/xingwangzhe-neu-jw-[0-9]*.tgz
           if-no-files-found: error
       - uses: actions/upload-artifact@v6
-        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_artifacts)
+        if: (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')) || (github.event_name == 'workflow_dispatch' && inputs.build_artifacts)
         with:
           name: npm-platform-${{ matrix.platform }}
           path: dist/npm/xingwangzhe-neu-jw-${{ matrix.platform }}-*.tgz
           if-no-files-found: error
       - uses: actions/upload-artifact@v6
-        if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.build_artifacts)
+        if: (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')) || (github.event_name == 'workflow_dispatch' && inputs.build_artifacts)
         with:
           name: pypi-${{ matrix.platform }}
           path: dist/pypi/*.whl

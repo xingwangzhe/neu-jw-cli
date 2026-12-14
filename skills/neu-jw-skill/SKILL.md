@@ -65,6 +65,8 @@ neu-jw request exams --term "$term"
 
 ### 作息时间
 
+查实时空闲教室用 `neu-jw free-rooms --campus 浑南 --period 5-6 --format json`。需要代码时用 `--list-values`。根据每条记录的 `free_periods` 和 `free_time` 判断具体空闲区间，不把查询窗口或无课理解为已获预约或活动许可。
+
 查询本人考试时优先用 `neu-jw exams --format json`；用 `--term YYYY-YYYY-N` 切换学期。不把未安排考试当作当天考试，也不把课表当成考试计划。不要报名、申请缓考或把个人原始响应写进公共仓库。
 
 用 `neu-jw bell-times --format json` 查询教务首页「作息时间」，不传学期。有登录态时在线优先，3 秒内无法取得有效数据或未登录时用内置快照。检查 `source` 和 `snapshot_date`，不能把快照写成实时结果。需要实时数据时加 `--live-only`；明确离线时加 `--offline`。可以用校区显示名或简称（如 `--campus 浑南`）加节次（如 `--period 3-4`）缩小结果。想看某天某节具体上什么课时，使用相应课表命令，不以通用作息表推断临时调停课。

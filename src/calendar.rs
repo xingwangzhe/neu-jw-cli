@@ -94,7 +94,7 @@ fn checked_weeks(raw: Vec<SchoolWeek>, term: &str) -> Result<Vec<Week>, Box<dyn 
     Ok(weeks)
 }
 
-fn beijing_date(ts: SystemTime) -> Result<NaiveDate, Box<dyn Error>> {
+pub(super) fn beijing_date(ts: SystemTime) -> Result<NaiveDate, Box<dyn Error>> {
     let utc = DateTime::<chrono::Utc>::from(ts);
     let beijing = chrono::FixedOffset::east_opt(8 * 3600).ok_or("无效的北京时间偏移")?;
     Ok(utc.with_timezone(&beijing).date_naive())

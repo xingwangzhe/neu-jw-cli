@@ -45,12 +45,22 @@ function dpapi(input, seal) {
   return Buffer.from(result.stdout.trim(),"base64");
 }
 async function query(api, {path,method,params}) {
-  if (!/^\/jwapp\/sys\/[a-zA-Z0-9_/]+\.do$/.test(path) || !["GET","POST"].includes(method))
+  const dictionaryMethod = new Map([
+    ["/jwapp/code/83a986fc-e677-400e-99a4-c7bb39c2ca35.do", "POST"],
+    ["/jwapp/code/f16d9776-48f4-44a5-a536-e569f574b5d4.do", "POST"],
+    ["/jwapp/code/97dee530-5ccd-4e37-ad15-e2ee05f7cd0a.do", "GET"],
+  ]).get(path);
+  const modulePath = /^\/jwapp\/sys\/[a-zA-Z0-9_/]+\.do$/.test(path);
+  if (!(modulePath && ["GET","POST"].includes(method)) && !(dictionaryMethod === method && dictionaryMethod && params.length === 0))
     fail("查询参数错误");
   const values=Object.fromEntries(params);
   const response=await api.fetch(site+path, {
     method, timeout:25000, maxRedirects:0,
-    headers:{Accept:"application/json","X-Requested-With":"XMLHttpRequest","Fetch-Api":"true"},
+    headers:dictionaryMethod
+      ? {Accept:"application/json, text/javascript, */*; q=0.01",
+         "Content-Type":"application/x-www-form-urlencoded; charset=UTF-8",
+         Referer:site+"/jwapp/sys/kxjas/*default/index.do","X-Requested-With":"XMLHttpRequest"}
+      : {Accept:"application/json","X-Requested-With":"XMLHttpRequest","Fetch-Api":"true"},
     ...(method==="POST"?{form:values}:{params:values})
   });
   const status=response.status();

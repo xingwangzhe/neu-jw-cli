@@ -513,6 +513,15 @@ fn curl(request: &Request, max_time: Option<u64>) -> Command {
         "--write-out",
         "\n%{http_code}",
     ]);
+    if request.path.starts_with("/jwapp/code/") {
+        cmd.args([
+            "--referer",
+            concat!(
+                "https://jwxt.neu.edu.cn",
+                "/jwapp/sys/kxjas/*default/index.do"
+            ),
+        ]);
+    }
     // No --location; a redirect never causes the header to reach another endpoint.
     match request.method {
         Method::Get => {
@@ -718,6 +727,47 @@ pub(super) fn class_read(
         None => saved(&request),
     }
 }
+pub(super) enum FreeRoomAction {
+    Search,
+    Campuses,
+    Buildings,
+    Types,
+    Periods,
+}
+
+pub(super) fn free_rooms(
+    action: FreeRoomAction,
+    params: Vec<(&'static str, String)>,
+    session: Option<&Path>,
+) -> Result<Value, Box<dyn Error>> {
+    use FreeRoomAction::*;
+    let (path, method) = match action {
+        Search => ("/jwapp/sys/kxjas/modules/kxjscxxs/cxkxjs.do", Method::Post),
+        Campuses => (
+            "/jwapp/code/83a986fc-e677-400e-99a4-c7bb39c2ca35.do",
+            Method::Post,
+        ),
+        Buildings => (
+            "/jwapp/code/f16d9776-48f4-44a5-a536-e569f574b5d4.do",
+            Method::Post,
+        ),
+        Types => (
+            "/jwapp/code/97dee530-5ccd-4e37-ad15-e2ee05f7cd0a.do",
+            Method::Get,
+        ),
+        Periods => ("/jwapp/sys/kxjas/modules/kxjscxxs/jc.do", Method::Post),
+    };
+    let request = Request {
+        path,
+        method,
+        params,
+    };
+    match session {
+        Some(file) => direct(&request, file),
+        None => saved(&request),
+    }
+}
+
 pub(super) fn my_exams(term: &str, session: Option<&Path>) -> Result<Value, Box<dyn Error>> {
     let (path, method) = Query::MyExams.route();
     let request = Request {

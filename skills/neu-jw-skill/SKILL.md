@@ -62,3 +62,7 @@ neu-jw request exams --term "$term"
 用 `neu-jw calendar --today --format json` 确认今天的教学周，或用 `--term` 配合 `--date`、`--week` 查指定学期。学校教学周的起止日期以接口为准。问寒暑假等官网校历事项时，优先用 `neu-jw calendar --official --format json`；该模式不登录，返回识别日期、OCR 原文和原图链接。法定节假日具体安排以学校通知为准。
 
 官网模式支持 `calendar --official --date YYYY-MM-DD --format json` 查询单日分类。红字工作日仅代表校历图片标记，法定节日放假、周末补班和调休以学校通知为准。
+
+### 作息时间
+
+用 `neu-jw bell-times --format json` 读取教务首页「作息时间」，不传学期。可以用校区显示名或简称（如 `--campus 浑南`）加节次（如 `--period 3-4`）缩小结果。想看某天某节具体上什么课时，使用相应课表命令，不以通用作息表推断临时调停课。

@@ -1,3 +1,4 @@
+mod bell_times;
 mod calendar;
 mod calendar_image;
 mod class_list;
@@ -68,6 +69,11 @@ enum Command {
         after_long_help = "Examples:\n  neu-jw calendar --today --format json\n  neu-jw calendar --term 2026-2027-2 --week 1\n  neu-jw calendar --official --date 2027-01-01\nUse --official --image FILE to run OCR offline. Red weekdays are not confirmed leave."
     )]
     Calendar(calendar::Options),
+    /// Show class start and end times by campus and numbered period.
+    #[command(
+        after_long_help = "Uses the same table as the NEU homepage. No term is required.\nExamples:\n  neu-jw bell-times\n  neu-jw bell-times --campus 浑南 --period 3-4 --format json"
+    )]
+    BellTimes(bell_times::Options),
     /// Filter and page through classrooms.
     #[command(
         after_long_help = "All filters are optional and run before pagination.\nExample: neu-jw room-list --campus 00 --capacity 30-60 --format json\nPass the returned code to neu-jw room-week --code."
@@ -650,6 +656,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Command::TeacherWeek(args) => teacher::week(args, io::stdout().lock()),
         Command::RoomWeek(args) => room::week(args, io::stdout().lock()),
         Command::Calendar(args) => calendar::run(args, io::stdout().lock()),
+        Command::BellTimes(args) => bell_times::run(args, io::stdout().lock()),
         Command::ClassList(args) => class_list::run(args, io::stdout().lock()),
         Command::ClassWeek(args) => class_week::run(args, io::stdout().lock()),
         Command::Show { query, input } => live::show(

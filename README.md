@@ -11,7 +11,8 @@
 | **空闲教室**：按校区、楼栋、日期和节次查空闲时段 | `free-rooms` |
 | **校历**：当前教学周、指定日期所在周、官网图上的寒暑假 | `calendar`、`calendar --official` |
 | **我的考试**：分学期看考试时间、考场、座位和说明 | `exams` |
-| **个人课表、成绩和培养方案** | `request personal-timetable`、`request grades`、`request plans` |
+| **培养方案**：简介、培养目标、毕业要求、课组和课程 | `study-plans` |
+| **个人课表和成绩** | `request personal-timetable`、`request grades` |
 | **离线读取和转换**：读取已有 JSON，或生成规范化课表 | `show`、`inspect`、`normalize`、`timetable` |
 
 ## 下载与运行
@@ -36,6 +37,7 @@
 
 ./neu-jw exams
 ./neu-jw exams --term 2025-2026-2 --format json
+./neu-jw study-plans --format json
 
 ./neu-jw calendar --today
 ./neu-jw calendar --official

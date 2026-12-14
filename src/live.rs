@@ -727,6 +727,37 @@ pub(super) fn class_read(
         None => saved(&request),
     }
 }
+pub(super) fn study_plan_page(
+    query: Query,
+    code: Option<&str>,
+    page: u32,
+    page_size: usize,
+    session: Option<&Path>,
+) -> Result<Value, Box<dyn Error>> {
+    use Query::*;
+    let (path, method) = query.route();
+    let mut params = match query {
+        Plans => vec![("querySetting", "[]".into())],
+        Plan | PlanGroups | PlanCourses => vec![("PYFADM", checked_code(code, "plan-code")?)],
+        _ => return Err("Not a study plan query".into()),
+    };
+    if query != Plan {
+        params.extend([
+            ("pageSize", page_size.to_string()),
+            ("pageNumber", page.to_string()),
+        ]);
+    }
+    let request = Request {
+        path,
+        method,
+        params,
+    };
+    match session {
+        Some(file) => direct(&request, file),
+        None => saved(&request),
+    }
+}
+
 pub(super) enum FreeRoomAction {
     Search,
     Campuses,

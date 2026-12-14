@@ -9,6 +9,7 @@ mod home;
 mod live;
 mod paths;
 mod room;
+mod study_plans;
 mod teacher;
 
 use chrono::{Datelike, Days, NaiveDate, Weekday};
@@ -71,6 +72,11 @@ enum Command {
         after_long_help = "Examples:\n  neu-jw calendar --today --format json\n  neu-jw calendar --term 2026-2027-2 --week 1\n  neu-jw calendar --official --date 2027-01-01\nUse --official --image FILE to run OCR offline. Red weekdays are not confirmed leave."
     )]
     Calendar(calendar::Options),
+    /// Read all accessible study plans, including requirements, course groups and courses.
+    #[command(
+        after_long_help = "Examples:\n  neu-jw study-plans --format json\n  neu-jw study-plans --plan-code CODE --format json\nJSON is always an array. Only plans listed for the signed-in account can be selected."
+    )]
+    StudyPlans(study_plans::Options),
     /// Show scheduled and unscheduled exams for the signed-in student.
     #[command(
         after_long_help = "Uses the full My Exams page, not the homepage summary. With no --term, NEU determines the current term.\nExample: neu-jw exams --term 2025-2026-2 --format json"
@@ -673,6 +679,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Command::TeacherWeek(args) => teacher::week(args, io::stdout().lock()),
         Command::RoomWeek(args) => room::week(args, io::stdout().lock()),
         Command::Calendar(args) => calendar::run(args, io::stdout().lock()),
+        Command::StudyPlans(args) => study_plans::run(args, io::stdout().lock()),
         Command::Exams(args) => exams::run(args, io::stdout().lock()),
         Command::BellTimes(args) => bell_times::run(args, io::stdout().lock()),
         Command::ClassList(args) => class_list::run(args, io::stdout().lock()),

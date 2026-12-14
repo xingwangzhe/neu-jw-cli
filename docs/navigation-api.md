@@ -49,3 +49,8 @@
 ### 空闲教室查询（学生）
 
 `POST /jwapp/sys/kxjas/modules/kxjscxxs/cxkxjs.do` 使用 `XXXQDM`、`JXLDM`、`JASLXDM`、`JASMC`、`KXRQ`、`KSJC`、`JSJC`，并提交网页对应的 `querySetting`。可选字段未设置时不发送。网页的「更多条件」只控制这 7 个字段是否显示。接口返回 `datas.cxkxjs.rows` 的完整匹配列表，分页在客户端进行。CLI 不把隐藏的模型字段当成可用筛选项。
+
+
+### 培养方案详情
+
+`study-plans` 先请求 `pyfagl/modules/pyfacxcd/pyfacdxxcx.do`，取当前登录账号的方案列表；再按方案代码 `PYFADM` 分别请求 `pyfagl/modules/pyfaglepg/` 下的 `pyfacx.do`、`pyfakzcx.do`、`pyfakzkccx.do`。列表、课组与课程使用 `pageSize`、`pageNumber` 翻页，并与 `totalSize` 对齐。正文源字段为 `KZZD5`（专业简介）、`PYMB`（培养目标）、`XDYQ`（毕业要求）、`FATS`（毕业合格标准）、`BZ` 或 `XGSM`（补充说明）。

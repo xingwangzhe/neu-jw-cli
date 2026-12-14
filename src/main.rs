@@ -71,7 +71,7 @@ enum Command {
     Calendar(calendar::Options),
     /// Show class start and end times by campus and numbered period.
     #[command(
-        after_long_help = "Uses the same table as the NEU homepage. No term is required.\nExamples:\n  neu-jw bell-times\n  neu-jw bell-times --campus 浑南 --period 3-4 --format json"
+        after_long_help = "Uses the NEU homepage with a 3-second online budget; falls back to the bundled snapshot. No term is required.\nExamples:\n  neu-jw bell-times\n  neu-jw bell-times --campus 浑南 --period 3-4 --format json"
     )]
     BellTimes(bell_times::Options),
     /// Filter and page through classrooms.

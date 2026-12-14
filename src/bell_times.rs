@@ -3,6 +3,9 @@ use chrono::NaiveTime;
 use clap::Args;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+const SNAPSHOT_DATE: &str = "2026-12-14";
+const SNAPSHOT: &str = include_str!("../data/bell-times-2026-12-14.json");
+
 use std::{collections::BTreeMap, error::Error, io::Write, path::PathBuf};
 
 #[derive(Args)]
@@ -16,6 +19,12 @@ pub(super) struct Options {
     /// Output format: text for reading, JSON for automation.
     #[arg(long, value_enum, default_value = "text")]
     format: Format,
+    /// Use the bundled snapshot without making a network request.
+    #[arg(long, conflicts_with_all = ["live_only", "session_file"])]
+    offline: bool,
+    /// Require a live response; report an error rather than using the snapshot.
+    #[arg(long)]
+    live_only: bool,
     /// Linux only: use a private mode-0600 file instead of the saved session.
     #[arg(long, value_hint=clap::ValueHint::FilePath)]
     session_file: Option<PathBuf>,
@@ -124,8 +133,20 @@ fn campus_short(name: &str) -> &str {
 }
 
 pub(super) fn run(args: Options, mut out: impl Write) -> Result<(), Box<dyn Error>> {
-    let mut response = live::bell_times(args.session_file.as_deref())?;
-    let mut campuses = normalize(serde_json::from_value(response["datas"].take())?)?;
+    let live_result = (!args.offline).then(|| {
+        let mut response = live::bell_times(args.session_file.as_deref())?;
+        normalize(serde_json::from_value(response["datas"].take())?)
+    });
+    let (mut campuses, from_snapshot) = match live_result {
+        Some(Ok(campuses)) => (campuses, false),
+        Some(Err(err)) if args.live_only => return Err(err),
+        _ => (normalize(serde_json::from_str(SNAPSHOT)?)?, true),
+    };
+    let source = if from_snapshot {
+        "bundled-snapshot"
+    } else {
+        "neu-homepage-bell-times"
+    };
     if let Some(name) = args.campus.as_deref() {
         let available = campuses
             .iter()
@@ -156,13 +177,21 @@ pub(super) fn run(args: Options, mut out: impl Write) -> Result<(), Box<dyn Erro
             serde_json::to_writer_pretty(
                 &mut out,
                 &json!({
-                    "source":"neu-homepage-bell-times","timezone":"Asia/Shanghai","campuses":campuses
+                    "source": source,
+                    "snapshot_date": from_snapshot.then_some(SNAPSHOT_DATE),
+                    "timezone": "Asia/Shanghai",
+                    "campuses": campuses
                 }),
             )?;
             writeln!(out)?;
         }
         Format::Text => {
             writeln!(out, "NEU class-period times (Asia/Shanghai)")?;
+            if from_snapshot {
+                writeln!(out, "Source: bundled snapshot ({SNAPSHOT_DATE})")?;
+            } else {
+                writeln!(out, "Source: live NEU homepage")?;
+            }
             writeln!(out, "Campus\tPeriod\tStart\tEnd")?;
             for campus in campuses {
                 for p in campus.periods {

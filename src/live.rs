@@ -728,6 +728,53 @@ pub(super) fn class_read(
     }
 }
 #[derive(Clone, Copy)]
+pub(super) enum GradeAction {
+    Terms,
+    Summary,
+    List,
+    Recognized,
+    Details,
+    Indicators,
+}
+
+impl GradeAction {
+    pub(super) fn key(self) -> &'static str {
+        match self {
+            Self::Terms => "cxwdcjxnxq",
+            Self::Summary => "queryPjxfjd",
+            Self::List => "cxwdcj",
+            Self::Recognized => "cxwdcjrd",
+            Self::Details => "details",
+            Self::Indicators => "myTarget",
+        }
+    }
+}
+
+pub(super) fn student_grades(
+    action: GradeAction,
+    params: Vec<(&'static str, String)>,
+    session: Option<&Path>,
+) -> Result<Value, Box<dyn Error>> {
+    let path = match action {
+        GradeAction::Terms => "/jwapp/sys/cjzhcxapp/modules/wdcj/cxwdcjxnxq.do",
+        GradeAction::Summary => "/jwapp/sys/cjzhcxapp/api/wdcj/queryPjxfjd.do",
+        GradeAction::List => Query::Grades.route().0,
+        GradeAction::Recognized => "/jwapp/sys/cjzhcxapp/modules/wdcjrd/cxwdcjrd.do",
+        GradeAction::Details => "/jwapp/sys/cjzhcxapp/api/wdcj/details.do",
+        GradeAction::Indicators => "/jwapp/sys/cjzhcxapp/api/wdcj/myTarget.do",
+    };
+    let request = Request {
+        path,
+        method: Method::Post,
+        params,
+    };
+    match session {
+        Some(file) => direct(&request, file),
+        None => saved(&request),
+    }
+}
+
+#[derive(Clone, Copy)]
 pub(super) enum AcademicAction {
     Profile,
     Performance,

@@ -768,3 +768,54 @@ fn academic_report_requires_only_valid_local_query_options() {
         assert_eq!(run(&invalid).status.code(), Some(2), "{invalid:?}");
     }
 }
+
+#[test]
+fn grades_help_documents_the_filters_and_read_only_modes() {
+    let output = run(&["grades", "--help"]);
+    assert!(output.status.success());
+    let help = String::from_utf8_lossy(&output.stdout);
+    for flag in [
+        "--term",
+        "--all-terms",
+        "--list-terms",
+        "--summary-only",
+        "--recognized",
+        "--indicators",
+        "--name-contains",
+        "--code-contains",
+        "--course-code",
+        "--credits",
+        "--category",
+        "--nature",
+        "--exam-type",
+        "--general-elective-type",
+        "--retake",
+        "--recognition-method",
+        "--replacement-name",
+        "--replacement-code",
+        "--recognized-course",
+        "--passed",
+        "--valid",
+        "--sort",
+        "--descending",
+        "--page",
+        "--page-size",
+        "--all-rows",
+        "--details",
+        "--format",
+        "--session-file",
+    ] {
+        assert!(help.contains(flag), "{flag}");
+    }
+    for invalid in [
+        vec!["grades", "--recognized", "--term", "2023-2024-1"],
+        vec!["grades", "--recognized", "--details"],
+        vec!["grades", "--summary-only", "--course-code", "DEMO"],
+        vec!["grades", "--list-terms", "--page", "2"],
+        vec!["grades", "--all-rows", "--page", "1"],
+        vec!["grades", "--credits", "2-1"],
+        vec!["grades", "--review"],
+    ] {
+        assert_eq!(run(&invalid).status.code(), Some(2), "{invalid:?}");
+    }
+}

@@ -29,6 +29,20 @@ neu-jw free-rooms --list-values buildings
 
 结果保留教务标出的实际空闲节次和时间。同一教室可能有多个空闲时段。分页按记录而非按房间计数，默认每页 10 条。上课、考试座位数在 JSON 中分别显示，不能用考试座位数代替活动容量。此命令只查排课上的空闲，不预约教室，也不替代活动审批。
 
+## 我的成绩与认定成绩
+
+```bash
+neu-jw grades --list-terms
+neu-jw grades --summary-only
+neu-jw grades --term 2023-2024-1 --course-code COURSE_CODE --details --format json
+neu-jw grades --all-terms --all-rows --sort term --format json
+neu-jw grades --recognized --format json
+```
+
+默认使用教务成绩页标记的当前学期，跨学期用逗号分隔，或用 `--all-terms`。总平均学分绩点和本专业排名来自教务，不会随本地筛选结果重算。逐门记录保留总成绩原样（包括「优」「合格」等非数字结果）、绩点、学分、课程类别和性质、通识选修类别、考试类型、重修重考、替代课程、认定方式及认定课程。用 `--name-contains`、`--course-code`、`--credits` 等组合筛选，分类参数接受学校代码或显示名。分页在过滤和排序后进行。
+
+`--details` 读取所选页中教务开放的成绩详情，显示分项成绩、教学班和全校统计（接口有返回时）。一次最多 30 条，需要更多时分页面查询。需先评教或未开放的记录不调用详情；不会自动评教、发起复查或修改成绩。`--recognized` 读取独立的「我的认定成绩」，不接收学期或分项详情参数。`--indicators` 查询成绩页的附加指标。
+
 ## 个人学业监测报告
 
 ```bash

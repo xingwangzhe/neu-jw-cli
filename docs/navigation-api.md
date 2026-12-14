@@ -69,3 +69,10 @@
 | `modules/grbg/cxbysxxb.do` | `PYFADM`、`BYNF`、`XDLXDM` | 已在报告返回的学院和终审毕业/学位结论 |
 
 课程列表沿 `fanbx.children` 逐层读取。优先保留网页表格使用的 `data` 行；课程号、学期、显示成绩能逐项对齐时才合并 `checkCourseVOS` 的辅助字段。不调用 `refresh.do` 或导出接口，不传学号。
+
+
+### 我的成绩与认定成绩
+
+「我的成绩」从 `cjzhcxapp/modules/wdcj/cxwdcjxnxq.do` 取得可用学期与当前学期标志，`api/wdcj/queryPjxfjd.do` 提供教务总平均绩点与本专业排名；成绩表走 `modules/wdcj/cxwdcj.do`。单学期使用 `querySetting` 的 `XNXQDM` 等值条件，无学期限制时提交空数组。成绩表通过 `pageSize`、`pageNumber` 逐页读完，再应用 CLI 筛选。附加指标走 `api/wdcj/myTarget.do`。
+
+详情走同模块的 `api/wdcj/details.do`，只传当前成绩列表中网页允许展开的 `WID`，不调用评教或复查接口。「我的认定成绩」独立查询 `modules/wdcjrd/cxwdcjrd.do`。以上路径相对 `/jwapp/sys/`。

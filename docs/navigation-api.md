@@ -19,7 +19,7 @@
 | 学习日程 | `api/home/teachingSchedule/classWeek.do`、`list.do`、`detail.do` | 教学周、月事件列表、日详情 |
 | 公告／消息 | `api/home/announcement.do`、`api/home/messages_pc.do` | 首页展示所用的公告和消息 |
 
-主页确实亮出了“网上选课管理”“学业监测统计”“成绩综合查询”“我的考试”“课程替代及认定”“消息中心”“实验选课”。这一步只确认了入口可见；这些独立模块自己的接口尚未逐一打开、读取响应核实。不要把上表的主页卡片接口直接当作独立模块的接口。
+主页确实亮出了“网上选课管理”“学业监测统计”“成绩综合查询”“我的考试”“课程替代及认定”“消息中心”“实验选课”。这一步只确认了入口可见；各独立模块按下文已核实的范围实现。不要把上表的主页卡片接口直接当作独立模块的接口。
 
 ## 班级课表是另一条查询链
 
@@ -39,3 +39,8 @@
 
 
 首页「作息时间」使用 `GET /jwapp/sys/homeapp/api/dzhome/querySectionInfo.do`，无请求参数。校方首页预加载响应，点击按钮后将其渲染为各校区表格。`datas` 每条记录含 `campusName`、`sectionName`、`startTime` 和 `endTime`。`id` 是记录标识，并不是节次编号；`bell-times` 从节次显示名读出编号，按校区独立排序。这个接口不是个人课表的 `getMySectionList.do`，后者用于界面节次布局。
+
+
+### 我的考试
+
+独立页面通过 `POST /jwapp/sys/wdkwapp/api/wdks/queryMyExamArrangeMent.do` 提交表单 `XNXQDM`。成功数据位于 `datas.queryMyExamArrangeMent`，包含 `arranged`、`notArranged`、`showkeys` 和 `stuInfo`。CLI 从两类安排中提取课程、考试类型、时间、考场和备注等字段，未公开的字段不填；`stuInfo` 只用于读取完成场数。它不是首页摘要 `exams.do`，也不调用补考报名接口。

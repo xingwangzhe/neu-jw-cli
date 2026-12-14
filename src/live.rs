@@ -29,8 +29,10 @@ pub enum Query {
     PersonalTimetable,
     /// Signed-in student course list. Requires --term.
     Courses,
-    /// Signed-in student exam list. Requires --term.
+    /// Signed-in student exam summary from the homepage. Requires --term.
     Exams,
+    /// Full exam arrangements for the signed-in student. Requires --term.
+    MyExams,
     /// Signed-in student score summary. Requires --term.
     Scores,
     /// Personal grades for a term.
@@ -182,6 +184,10 @@ impl Query {
                 Method::Get,
             ),
             Exams => ("/jwapp/sys/homeapp/api/home/student/exams.do", Method::Get),
+            MyExams => (
+                "/jwapp/sys/wdkwapp/api/wdks/queryMyExamArrangeMent.do",
+                Method::Post,
+            ),
             Scores => ("/jwapp/sys/homeapp/api/home/student/scores.do", Method::Get),
             CalendarWeek => (
                 "/jwapp/sys/homeapp/api/home/teachingSchedule/classWeek.do",
@@ -233,6 +239,7 @@ fn build(args: &RequestArgs) -> Result<Request, String> {
             | ClassDetail
             | Courses
             | Exams
+            | MyExams
             | Grades
             | Scores
     );
@@ -640,6 +647,19 @@ pub(super) fn class_read(
         None => saved(&request),
     }
 }
+pub(super) fn my_exams(term: &str, session: Option<&Path>) -> Result<Value, Box<dyn Error>> {
+    let (path, method) = Query::MyExams.route();
+    let request = Request {
+        path,
+        method,
+        params: vec![("XNXQDM", checked_term(Some(term))?)],
+    };
+    match session {
+        Some(file) => direct(&request, file),
+        None => saved(&request),
+    }
+}
+
 pub(super) fn bell_times(session: Option<&Path>) -> Result<Value, Box<dyn Error>> {
     let (path, method) = Query::BellTimes.route();
     let request = Request {

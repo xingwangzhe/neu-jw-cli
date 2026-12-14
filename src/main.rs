@@ -3,6 +3,7 @@ mod calendar;
 mod calendar_image;
 mod class_list;
 mod class_week;
+mod exams;
 mod home;
 mod live;
 mod paths;
@@ -26,7 +27,7 @@ const INPUT_LIMIT: u64 = 32 * 1024 * 1024;
 #[derive(Parser)]
 #[command(
     name = "neu-jw",
-    about = "Read-only Northeastern University academic timetable and calendar queries.",
+    about = "Read-only Northeastern University timetable, exam and calendar queries.",
     after_long_help = "Run neu-jw <command> --help for arguments and examples.
 Use --format json where available for automation.",
     version
@@ -69,6 +70,11 @@ enum Command {
         after_long_help = "Examples:\n  neu-jw calendar --today --format json\n  neu-jw calendar --term 2026-2027-2 --week 1\n  neu-jw calendar --official --date 2027-01-01\nUse --official --image FILE to run OCR offline. Red weekdays are not confirmed leave."
     )]
     Calendar(calendar::Options),
+    /// Show scheduled and unscheduled exams for the signed-in student.
+    #[command(
+        after_long_help = "Uses the full My Exams page, not the homepage summary. With no --term, NEU determines the current term.\nExample: neu-jw exams --term 2025-2026-2 --format json"
+    )]
+    Exams(exams::Options),
     /// Show class start and end times by campus and numbered period.
     #[command(
         after_long_help = "Uses the NEU homepage with a 3-second online budget; falls back to the bundled snapshot. No term is required.\nExamples:\n  neu-jw bell-times\n  neu-jw bell-times --campus 浑南 --period 3-4 --format json"
@@ -656,6 +662,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Command::TeacherWeek(args) => teacher::week(args, io::stdout().lock()),
         Command::RoomWeek(args) => room::week(args, io::stdout().lock()),
         Command::Calendar(args) => calendar::run(args, io::stdout().lock()),
+        Command::Exams(args) => exams::run(args, io::stdout().lock()),
         Command::BellTimes(args) => bell_times::run(args, io::stdout().lock()),
         Command::ClassList(args) => class_list::run(args, io::stdout().lock()),
         Command::ClassWeek(args) => class_week::run(args, io::stdout().lock()),

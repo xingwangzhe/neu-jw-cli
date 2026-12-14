@@ -612,3 +612,26 @@ printf '%s' '{"code":"0","datas":[{"campusName":"浑南校区","sectionName":"�
     assert!(started.elapsed() < Duration::from_secs(8));
     assert_eq!(fallback["source"], "bundled-snapshot");
 }
+
+#[test]
+fn my_exams_is_a_distinct_read_only_query_with_a_term_filter() {
+    let help = run(&["exams", "--help"]);
+    assert!(help.status.success());
+    let text = String::from_utf8_lossy(&help.stdout);
+    assert!(text.contains("--term") && text.contains("YYYY-YYYY-N"));
+    let catalog = json(&run(&["catalog", "--format", "json"]));
+    let rows = catalog["endpoints"].as_array().unwrap();
+    let exam = rows.iter().find(|row| row["query"] == "my-exams").unwrap();
+    assert_eq!(exam["method"], "POST");
+    assert_eq!(exam["params"], serde_json::json!(["XNXQDM"]));
+    assert!(
+        exam["path"]
+            .as_str()
+            .unwrap()
+            .ends_with("/queryMyExamArrangeMent.do")
+    );
+    let homepage = rows.iter().find(|row| row["query"] == "exams").unwrap();
+    assert_eq!(homepage["method"], "GET");
+    assert!(!run(&["request", "my-exams"]).status.success());
+    assert!(!run(&["exams", "--term", "malformed"]).status.success());
+}

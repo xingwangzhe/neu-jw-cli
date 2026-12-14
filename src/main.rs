@@ -52,7 +52,7 @@ enum Command {
     Logout,
     /// Run an allow-listed read-only NEU query using the saved session.
     #[command(
-        after_long_help = "Examples:\n  neu-jw request term\n  neu-jw request term-weeks --term 2026-2027-1\n  neu-jw request plans --page 1 --table\nUse neu-jw catalog --format json to discover each query and its allowed fields."
+        after_long_help = "Examples:\n  neu-jw request term\n  neu-jw request term-weeks --term 2026-2027-1\n  neu-jw request plans --page 1 --table\nUse neu-jw request <QUERY> --help for query-specific options, or neu-jw catalog --format json to discover each query and its allowed fields."
     )]
     Request(live::RequestArgs),
     /// Show the official Monday-to-Sunday timetable for a selected class.
@@ -77,7 +77,7 @@ enum Command {
     Exams(exams::Options),
     /// Show class start and end times by campus and numbered period.
     #[command(
-        after_long_help = "Uses the NEU homepage with a 3-second online budget; falls back to the bundled snapshot. No term is required.\nExamples:\n  neu-jw bell-times\n  neu-jw bell-times --campus 浑南 --period 3-4 --format json"
+        after_long_help = "Uses the NEU homepage with a 3-second online budget; falls back to the bundled snapshot. No term is required.\nExamples:\n  neu-jw bell-times\n  neu-jw bell-times --campus CAMPUS_NAME --period 3-4 --format json"
     )]
     BellTimes(bell_times::Options),
     /// Filter and page through classrooms.
@@ -635,7 +635,11 @@ fn write_output(
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
-    match Args::parse().command {
+    let args = std::env::args_os().collect::<Vec<_>>();
+    if live::query_help(&args, io::stdout().lock())? {
+        return Ok(());
+    }
+    match Args::parse_from(args).command {
         Command::Completions { shell } => {
             let mut cmd = Args::command().bin_name("neu-jw");
             cmd.build();

@@ -49,7 +49,7 @@
 
 ## 给脚本和智能体
 
-- `./neu-jw --help` 和 `./neu-jw <command> --help` 默认英文，列出参数、用途及示例。教务数据中的课程名、校区名等保留原文。
+- `./neu-jw --help` 和 `./neu-jw <command> --help` 默认英文，列出参数、用途及示例。用 `./neu-jw request <query> --help` 查看某个底层查询的专属参数。教务数据中的课程名、校区名等保留原文。
 - `./neu-jw catalog --format json` 离线列出允许调用的接口、方法和参数。读取结果时优先用支持的 `--format json`，不要解析文本表格。
 - JSON 输出走 stdout，错误走 stderr。参数错误返回 2，查询或文件错误返回 1。含空格的路径要整体加引号。
 - `./neu-jw completions powershell` 可生成 PowerShell 补全；发布包也附带 Bash、Zsh 与 Fish 脚本。生成命令不改 Shell 配置。

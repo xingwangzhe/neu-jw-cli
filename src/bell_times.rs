@@ -10,7 +10,7 @@ use std::{collections::BTreeMap, error::Error, io::Write, path::PathBuf};
 
 #[derive(Args)]
 pub(super) struct Options {
-    /// Campus display name, such as 南湖 or 浑南. Omit to include all reported campuses.
+    /// Campus display name, with or without its campus suffix. Omit to include all campuses.
     #[arg(long, value_name="NAME", value_parser=class_list::nonempty)]
     campus: Option<String>,
     /// Show a numbered period or inclusive range (for example, 3 or 3-4).

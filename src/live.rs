@@ -2,10 +2,11 @@ use chrono::NaiveDate;
 use clap::{Args, ValueEnum};
 use serde_json::Value;
 use std::{
+    cell::RefCell,
     error::Error,
     io::{Read, Write},
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
     time::{Duration, Instant},
 };
 
@@ -599,30 +600,130 @@ pub fn auth(mode: &str) -> Result<(), Box<dyn Error>> {
     }
     Ok(())
 }
-fn saved(request: &Request) -> Result<Value, Box<dyn Error>> {
-    saved_with_budget(request, None)
+// One private helper per CLI invocation. There is no background service or
+// listening socket. Single-request commands still start the helper only on demand.
+thread_local! {
+    static WORKER: RefCell<Option<QueryWorker>> = const { RefCell::new(None) };
 }
 
-fn saved_with_budget(request: &Request, budget: Option<Duration>) -> Result<Value, Box<dyn Error>> {
-    let data = serde_json::json!({"path":request.path,"method":match request.method{Method::Get=>"GET",Method::Post=>"POST"},"params":request.params});
+const MAX_QUERY: usize = 1024 * 1024;
+const ERROR_FRAME: u32 = 1 << 31;
+
+struct QueryWorker {
+    child: Child,
+    input: ChildStdin,
+    output: ChildStdout,
+}
+
+impl QueryWorker {
+    fn start() -> Result<Self, Box<dyn Error>> {
+        let mut child = helper("request-worker")?
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        let input = child.stdin.take().expect("worker stdin is piped");
+        let output = child.stdout.take().expect("worker stdout is piped");
+        Ok(Self {
+            child,
+            input,
+            output,
+        })
+    }
+
+    fn exchange(&mut self, data: &[u8]) -> std::io::Result<(bool, Vec<u8>)> {
+        let size = u32::try_from(data.len()).map_err(std::io::Error::other)?;
+        self.input.write_all(&size.to_be_bytes())?;
+        self.input.write_all(data)?;
+        read_query_frame(&mut self.output)
+    }
+}
+
+impl Drop for QueryWorker {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn read_query_frame(mut source: impl Read) -> std::io::Result<(bool, Vec<u8>)> {
+    let mut header = [0; 4];
+    source.read_exact(&mut header)?;
+    let bits = u32::from_be_bytes(header);
+    let len = bits & !ERROR_FRAME;
+    if u64::from(len) > MAX_RESPONSE {
+        return Err(std::io::Error::other("response exceeds size limit"));
+    }
+    let mut payload = vec![0; len as usize];
+    source.read_exact(&mut payload)?;
+    Ok((bits & ERROR_FRAME != 0, payload))
+}
+
+fn request_payload(request: &Request) -> Value {
+    serde_json::json!({"path":request.path,"method":match request.method{Method::Get=>"GET",Method::Post=>"POST"},"params":request.params})
+}
+
+fn decode_saved(bytes: &[u8]) -> Result<Value, Box<dyn Error>> {
+    let mut json: Value =
+        serde_json::from_slice(bytes).map_err(|_| "school did not return valid JSON")?;
+    canonicalize_integral_numbers(&mut json);
+    success(json)
+}
+
+// The old helper round-tripped through JavaScript and exposed integral JSON
+// numbers such as 12.0 as integers. Keep that API contract without rounding
+// exact large integer tokens through an IEEE-754 JavaScript Number.
+fn canonicalize_integral_numbers(value: &mut Value) {
+    match value {
+        Value::Number(n) if n.is_f64() => {
+            const SAFE: f64 = 9_007_199_254_740_991.0;
+            if let Some(f) = n.as_f64().filter(|v| v.abs() <= SAFE && v.fract() == 0.0) {
+                *n = (f as i64).into();
+            }
+        }
+        Value::Array(values) => values.iter_mut().for_each(canonicalize_integral_numbers),
+        Value::Object(values) => values.values_mut().for_each(canonicalize_integral_numbers),
+        _ => {}
+    }
+}
+
+fn saved(request: &Request) -> Result<Value, Box<dyn Error>> {
+    let data = serde_json::to_vec(&request_payload(request))?;
+    if data.len() > MAX_QUERY {
+        return Err("query exceeds 1 MiB".into());
+    }
+    WORKER.with(|cell| {
+        let mut worker = cell.borrow_mut();
+        if worker.is_none() {
+            *worker = Some(QueryWorker::start()?);
+        }
+        let result = worker.as_mut().expect("worker started").exchange(&data);
+        let (error, bytes) = match result {
+            Ok(frame) => frame,
+            Err(err) => {
+                worker.take();
+                return Err(format!("NEU query helper did not complete: {err}").into());
+            }
+        };
+        if error {
+            return Err(String::from_utf8_lossy(&bytes).into_owned().into());
+        }
+        decode_saved(&bytes)
+    })
+}
+
+fn saved_with_budget(request: &Request, budget: Duration) -> Result<Value, Box<dyn Error>> {
     let mut cmd = helper("request")?;
-    cmd.stdin(Stdio::piped()).stdout(Stdio::piped());
-    if budget.is_some() {
-        cmd.stderr(Stdio::null());
-    }
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
     let mut child = cmd.spawn()?;
-    let result = serde_json::to_writer(child.stdin.take().ok_or("missing query pipe")?, &data);
-    if let Some(budget) = budget {
-        let bytes = read_with_deadline(child, budget)?;
-        result?;
-        return success(serde_json::from_slice(&bytes)?);
-    }
-    let output = child.wait_with_output()?;
-    if !output.status.success() {
-        return Err("教务查询未完成".into());
-    }
+    let result = serde_json::to_writer(
+        child.stdin.take().ok_or("missing query pipe")?,
+        &request_payload(request),
+    );
+    let bytes = read_with_deadline(child, budget)?;
     result?;
-    success(serde_json::from_slice(&output.stdout)?)
+    decode_saved(&bytes)
 }
 // Drain stdout concurrently so a full pipe cannot prevent the helper from exiting.
 fn read_with_deadline(mut child: Child, budget: Duration) -> Result<Vec<u8>, Box<dyn Error>> {
@@ -992,7 +1093,7 @@ pub(super) fn bell_times(session: Option<&Path>) -> Result<Value, Box<dyn Error>
             if !root.join("neu-jw").join(filename).is_file() {
                 return Err("No saved NEU session; run neu-jw login for live data".into());
             }
-            saved_with_budget(&request, Some(Duration::from_secs(BELL_TIMES_BUDGET_SECS)))
+            saved_with_budget(&request, Duration::from_secs(BELL_TIMES_BUDGET_SECS))
         }
     }
 }
@@ -1277,5 +1378,36 @@ mod tests {
         assert!(valid_cookie("SESSION=abcd==; SSO=efgh"));
         assert!(!valid_cookie("SESSION=abcd\r\nX-Test: nope"));
         assert!(!valid_cookie("Cookie: SESSION=abcd"));
+    }
+
+    #[test]
+    fn query_frames_keep_payloads_bounded_and_distinguish_errors() {
+        let body = br#"{"code":"0","datas":{}}"#;
+        let mut stream = Vec::new();
+        stream.extend((body.len() as u32).to_be_bytes());
+        stream.extend(body);
+        stream.extend((ERROR_FRAME | 8).to_be_bytes());
+        stream.extend(b"no token");
+        let mut cursor = std::io::Cursor::new(stream);
+        assert_eq!(
+            read_query_frame(&mut cursor).unwrap(),
+            (false, body.to_vec())
+        );
+        assert_eq!(
+            read_query_frame(&mut cursor).unwrap(),
+            (true, b"no token".to_vec())
+        );
+        assert!(read_query_frame(&mut cursor).is_err());
+        assert!(read_query_frame(((MAX_RESPONSE + 1) as u32).to_be_bytes().as_slice()).is_err());
+        assert!(read_query_frame(&[0, 0, 0, 2, 1][..]).is_err());
+    }
+    #[test]
+    fn saved_json_keeps_integral_values_and_large_integer_precision() {
+        let data =
+            decode_saved(br#"{"code":"0","datas":[12.0,0.25,9007199254740993,-0.0]}"#).unwrap();
+        assert_eq!(data["datas"][0].as_u64(), Some(12));
+        assert_eq!(data["datas"][1].as_f64(), Some(0.25));
+        assert_eq!(data["datas"][2].as_u64(), Some(9_007_199_254_740_993));
+        assert_eq!(data["datas"][3].as_u64(), Some(0));
     }
 }

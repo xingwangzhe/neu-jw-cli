@@ -49,7 +49,7 @@ enum Command {
         #[arg(value_enum)]
         shell: Shell,
     },
-    /// Sign in through an isolated window of the default browser.
+    /// Import the school session from the default browser using the companion extension.
     Login {
         /// Print the chosen browser as JSON without opening a window or accessing login state.
         #[arg(long)]
@@ -676,7 +676,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if live::query_help(&args, io::stdout().lock())? {
         return Ok(());
     }
-    match Args::parse_from(args).command {
+    let command = Args::parse_from(args).command;
+    let mut stdout = io::BufWriter::with_capacity(32 * 1024, io::stdout().lock());
+    let out = &mut stdout;
+    match command {
         Command::Completions { shell } => {
             let mut cmd = Args::command().bin_name("neu-jw");
             cmd.build();
@@ -688,9 +691,9 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     "-CommandName 'neu-jw','neu-jw.exe'",
                     1,
                 );
-                io::stdout().lock().write_all(script.as_bytes())?;
+                out.write_all(script.as_bytes())?;
             } else {
-                shell.try_generate(&cmd, &mut io::stdout().lock())?;
+                shell.try_generate(&cmd, out)?;
             }
             Ok(())
         }
@@ -700,28 +703,25 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         } => live::login(browser_info, browser_path.as_deref()),
         Command::Status => live::auth("status"),
         Command::Logout => live::auth("logout"),
-        Command::Request(args) => live::run(args, io::stdout().lock()),
-        Command::FreeRooms(args) => free_rooms::run(args, io::stdout().lock()),
-        Command::RoomList(args) => room::list(args, io::stdout().lock()),
-        Command::TeacherList(args) => teacher::list(args, io::stdout().lock()),
-        Command::TeacherWeek(args) => teacher::week(args, io::stdout().lock()),
-        Command::RoomWeek(args) => room::week(args, io::stdout().lock()),
-        Command::Calendar(args) => calendar::run(args, io::stdout().lock()),
-        Command::Messages(args) => messages::run(args, io::stdout().lock()),
-        Command::Grades(args) => grades::run(args, io::stdout().lock()),
-        Command::AcademicReport(args) => academic_report::run(args, io::stdout().lock()),
-        Command::StudyPlans(args) => study_plans::run(args, io::stdout().lock()),
-        Command::Exams(args) => exams::run(args, io::stdout().lock()),
-        Command::BellTimes(args) => bell_times::run(args, io::stdout().lock()),
-        Command::ClassList(args) => class_list::run(args, io::stdout().lock()),
-        Command::ClassWeek(args) => class_week::run(args, io::stdout().lock()),
-        Command::Show { query, input } => live::show(
-            query,
-            &serde_json::from_slice(&read_bytes(&input)?)?,
-            io::stdout().lock(),
-        ),
+        Command::Request(args) => live::run(args, out),
+        Command::FreeRooms(args) => free_rooms::run(args, out),
+        Command::RoomList(args) => room::list(args, out),
+        Command::TeacherList(args) => teacher::list(args, out),
+        Command::TeacherWeek(args) => teacher::week(args, out),
+        Command::RoomWeek(args) => room::week(args, out),
+        Command::Calendar(args) => calendar::run(args, out),
+        Command::Messages(args) => messages::run(args, out),
+        Command::Grades(args) => grades::run(args, out),
+        Command::AcademicReport(args) => academic_report::run(args, out),
+        Command::StudyPlans(args) => study_plans::run(args, out),
+        Command::Exams(args) => exams::run(args, out),
+        Command::BellTimes(args) => bell_times::run(args, out),
+        Command::ClassList(args) => class_list::run(args, out),
+        Command::ClassWeek(args) => class_week::run(args, out),
+        Command::Show { query, input } => {
+            live::show(query, &serde_json::from_slice(&read_bytes(&input)?)?, out)
+        }
         Command::Portal => {
-            let mut out = io::stdout().lock();
             writeln!(out, "教务首页 https://jwxt.neu.edu.cn/")?;
             writeln!(
                 out,
@@ -733,12 +733,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             )?;
             Ok(())
         }
-        Command::Catalog { format } => home::catalog(format, io::stdout().lock()),
+        Command::Catalog { format } => home::catalog(format, out),
         Command::Inspect {
             kind,
             input,
             format,
-        } => home::inspect(kind, &read_bytes(&input)?, format, io::stdout().lock()),
+        } => home::inspect(kind, &read_bytes(&input)?, format, out),
         Command::Normalize {
             input,
             term,
@@ -755,8 +755,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                     first_monday,
                 },
             )?;
-            let mut out = io::stdout().lock();
-            serde_json::to_writer_pretty(&mut out, &table)?;
+            serde_json::to_writer_pretty(&mut *out, &table)?;
             writeln!(out)?;
             Ok(())
         }
@@ -779,9 +778,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
             let result = query(&table, date, week)?;
-            write_output(&result, format, io::stdout().lock())
+            write_output(&result, format, out)
         }
-    }
+    }?;
+    stdout.flush()?;
+    Ok(())
 }
 
 fn main() -> ExitCode {

@@ -8,7 +8,7 @@
 请阅读 https://github.com/xingwangzhe/neu-jw-cli 的 README 和安全说明，并审查仓库。
 从 https://github.com/xingwangzhe/neu-jw-cli/releases 选择对应系统和架构的归档，核对 SHA-256 后完整解压。如果没有合适的 Release，按文档从源码构建。
 如果你的客户端支持 Skills，请按客户端约定安装 https://github.com/xingwangzhe/neu-jw-cli/tree/main/skills/neu-jw-skill 中的技能。
-用 neu-jw --help、neu-jw login --browser-info、neu-jw bell-times --offline 验证。只有查询需要登录时，才请我在独立浏览器窗口手动登录。不要读取或传递我的密码、Cookie、成绩和会话文件。
+用 neu-jw --help、neu-jw login --browser-info、neu-jw bell-times --offline 验证。需要在线查询时，请指导我在默认浏览器安装配套同步扩展，再运行 neu-jw login，由我点击同步。不要读取或传递我的密码、Cookie、成绩和会话文件。
 ```
 
 ## 架构
@@ -16,8 +16,8 @@
 ```mermaid
 flowchart TD
     U["用户或 AI Agent"] --> CLI["Rust CLI"]
-    CLI -->|登录| B["系统默认浏览器的独立会话"]
-    B -->|只保留经验证的教务 Cookie| S["本机私有状态"]
+    CLI -->|登录| B["系统默认浏览器与同步扩展"]
+    B -->|用户点击后，同步教务 Cookie| S["本机私有状态"]
     CLI -->|已登录查询| H["HTTPS 只读教务接口"]
     S --> H
     H -->|公告附件| C["本机 SHA-256 缓存"]
@@ -42,8 +42,8 @@ flowchart TD
 
 ## 安全检查
 
-- `neu-jw login` 按系统的 HTTPS 默认应用选择浏览器，创建独立会话。不是打开日常浏览器的普通或无痕标签页，也不读取日常浏览器的密码、Cookie 或配置。可以先用 `neu-jw login --browser-info` 看选择结果，不会打开窗口或访问教务。
-- Chrome、Edge 等 Chromium 浏览器用独立自动化会话；Firefox 需要桌面浏览器和匹配的 `geckodriver`；macOS 的 Safari 需要启用「允许远程自动化」。未识别的浏览器或启动包装器会明确报错，不会切换到 Chrome。
-- 手动登录后，程序先验证只读查询，再保存 `jwxt.neu.edu.cn` 的会话 Cookie，不保存统一认证站的 Cookie、浏览器本地存储或口令。Linux、macOS 用私有文件权限，Windows 用 DPAPI 绑定当前系统用户。`logout` 只清除 CLI 会话，不注销日常浏览器，也不删除附件缓存。
+- `neu-jw login` 按系统 HTTPS 设置打开日常默认浏览器。装好配套扩展后，在本机同步页点击一次即可复用当前教务会话。不打开无痕或临时配置，不读取密码库，不启动 Playwright。用 `neu-jw login --browser-info` 可在不开浏览器的情况下查看选择结果。
+- 同步扩展仅读取 `jwxt.neu.edu.cn` 的 Cookie，将其发给带一次性授权的本机 CLI。Chrome、Edge 等 Chromium 浏览器可加载扩展；Firefox 可临时加载调试版本；Safari 目前不兼容。程序不会暗中改默认浏览器。
+- 同步后，程序先验证只读查询，再保存 `jwxt.neu.edu.cn` 的会话 Cookie，不保存统一认证站的 Cookie、浏览器本地存储或口令。Linux、macOS 用私有文件权限，Windows 用 DPAPI 绑定当前系统用户。`logout` 只清除 CLI 会话，不注销日常浏览器，也不删除附件缓存。
 - 不选退课、不报名、不发消息、不自动标记已读。附件只从允许的教务路由下载到本机，按 SHA-256 校验与缓存，不执行附件，也不自动打开外链。不要提交个人导出或登录状态。
 - CI 检查每级 `--help`。PR 和普通 `main` 推送只测试；与版本一致的 `vX.Y.Z` 标签才触发测试、打包和发布。

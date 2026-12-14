@@ -55,8 +55,6 @@ jobs:
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component rustfmt --component clippy
           rustup override set "$RUST_TOOLCHAIN"
           rustc -vV | grep -Fx "host: ${{ matrix.target }}"
-      - name: Install locked login dependency
-        run: npm ci --ignore-scripts
       - name: Check formatting and lint
         run: |
           cargo fmt --check

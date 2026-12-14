@@ -101,8 +101,8 @@ neu-jw exams --term 2025-2026-2 --format json
 
 ## 登录与状态文件
 
-1. 执行 `neu-jw login`，在系统默认浏览器的独立会话中手动登录学校。日常浏览器的登录态不会传入，CLI 不接收密码。用 `neu-jw login --browser-info` 查看所选浏览器，或用 `--browser-path` 指定可执行文件的绝对路径。驱动和平台要求见[安装说明](install.md#默认浏览器和平台)。
-2. 登录时先检查门户，再用独立 HTTPS 客户端验证培养方案列表。通过后仅保留教务主机的会话，关闭专用窗口。status 也会查询该列表，不打印内容。若账号没有该模块权限，验证可能失败。
+1. 在日常浏览器[安装同步扩展](install.md#同步已有教务会话)。执行 `neu-jw login`，系统默认浏览器打开本机同步页；点击扩展即可同步该浏览器已有的会话。`--browser-info` 只查看选择结果；`--browser-path` 可显式指定另一浏览器的绝对路径。CLI 不读取浏览器数据库，不接收密码。
+2. 浏览器扩展经本机一次性授权，仅传入教务域 Cookie。CLI 用独立 HTTPS 请求验证培养方案列表再保存；`status` 也会查询该列表，不打印内容。若账号没有该模块权限，验证可能失败。
 3. 默认查询复用本地状态，过期后重新运行 login。Linux 默认使用 `~/.local/state/neu-jw/login.json`，macOS 默认使用 `~/Library/Application Support/neu-jw/login.json`（已有的旧目录会继续使用）。两者的目录权限为 0700、文件为 0600。Windows 默认使用 `%LOCALAPPDATA%\neu-jw\login.dpapi`，通过系统 DPAPI 按用户加密。三者都可用绝对路径 `XDG_STATE_HOME` 指定状态根目录。不要分享登录状态；`logout` 只移除本地状态。
 4. Linux 上的显式 `--session-file` 仍接受用户指定的私有文件，格式见下文。离线查询不依赖登录。
 
@@ -178,7 +178,7 @@ neu-jw timetable --input class.private.json --class 演示班 --week 16
 
 ## 联网只读接口
 
-`neu-jw request --help` 列出允许调用的固定查询，包括学期、周次、个人课表、成绩综合查询、培养方案与课程、门户课程、考试、成绩、学习日程，以及班级课表类型和班级明细。命令只连学校的 HTTPS 主机，不接受任意 URL，不跟随跳转。默认查询通过 Node.js 和 Playwright 的独立 HTTP 客户端发送，显式会话文件模式禁用 HTTP 代理和 curl 配置。系统的 TUN 不由 CLI 修改。
+`neu-jw request --help` 列出允许调用的固定查询，包括学期、周次、个人课表、成绩综合查询、培养方案与课程、门户课程、考试、成绩、学习日程，以及班级课表类型和班级明细。命令只连学校的 HTTPS 主机，不接受任意 URL，不跟随跳转。默认查询通过 Node.js 内置 HTTPS 客户端（同一命令复用连接）发送，显式会话文件模式禁用 HTTP 代理和 curl 配置。系统的 TUN 不由 CLI 修改。
 
 联网请求使用用户主动提供且仍有效的学校会话。受权的本地集成可以提供用户自有、权限为 0600 的文件，内容为一行学校的 Cookie 头值，不包含头名。不要把会话发到聊天或提交到 Git，CLI 不会读取浏览器数据库，也不会自动登录。程序不会打印会话；如果服务器跳到身份认证，命令报错并且 stdout 为空。
 

@@ -61,6 +61,8 @@ jobs:
         run: |
           cargo fmt --check
           cargo clippy --locked --all-targets -- -D warnings
+      - name: Gate help on every CLI level
+        run: cargo test --locked help_gate
       - name: Run tests
         run: cargo test --locked
       - name: Build release binary

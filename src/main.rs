@@ -761,3 +761,73 @@ fn main() -> ExitCode {
     }
     ExitCode::SUCCESS
 }
+
+#[cfg(test)]
+mod help_gate_tests {
+    use super::*;
+
+    fn check_help_tree(command: &clap::Command) -> Result<(), String> {
+        fn layers(node: &clap::Command, parents: &[String], paths: &mut Vec<Vec<String>>) {
+            paths.push(parents.to_vec());
+            for child in node
+                .get_subcommands()
+                .filter(|cmd| cmd.get_name() != "help")
+            {
+                let mut path = parents.to_vec();
+                path.push(child.get_name().to_owned());
+                layers(child, &path, paths);
+            }
+            // These positional enums select a documented query or dataset;
+            // their help must be readable without the usual required inputs.
+            if matches!(node.get_name(), "request" | "show" | "inspect") {
+                for arg in node.get_positionals() {
+                    for choice in arg
+                        .get_possible_values()
+                        .iter()
+                        .filter(|v| !v.is_hide_set())
+                    {
+                        let mut path = parents.to_vec();
+                        path.push(choice.get_name().to_owned());
+                        paths.push(path);
+                    }
+                }
+            }
+        }
+
+        let mut paths = Vec::new();
+        layers(command, &[command.get_name().to_owned()], &mut paths);
+        for path in paths {
+            let display = path.join(" ");
+            let args = path.into_iter().chain(["--help".to_owned()]);
+            match command.clone().try_get_matches_from(args) {
+                Err(err) if err.kind() == clap::error::ErrorKind::DisplayHelp => {
+                    let output = err.to_string();
+                    if !(output.contains("Usage:") && output.contains("--help")) {
+                        return Err(format!("{display}: missing usage or --help option"));
+                    }
+                }
+                _ => {
+                    return Err(format!(
+                        "{display}: --help must print help and exit successfully"
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn help_gate_covers_all_clap_layers() {
+        check_help_tree(&Args::command()).unwrap();
+    }
+
+    #[test]
+    fn help_gate_rejects_a_missing_nested_help_option() {
+        let command = clap::Command::new("demo").subcommand(
+            clap::Command::new("outer")
+                .subcommand(clap::Command::new("inner").disable_help_flag(true)),
+        );
+        let failure = check_help_tree(&command).unwrap_err();
+        assert!(failure.contains("demo outer inner"), "{failure}");
+    }
+}

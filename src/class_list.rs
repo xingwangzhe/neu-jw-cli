@@ -69,7 +69,7 @@ pub(super) struct ListOptions {
     page_size: u32,
     #[arg(long, value_enum, default_value = "text")]
     format: Format,
-    #[arg(long)]
+    #[arg(long, value_hint=clap::ValueHint::FilePath)]
     session_file: Option<PathBuf>,
 }
 

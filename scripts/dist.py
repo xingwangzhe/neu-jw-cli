@@ -49,9 +49,10 @@ def package(platform):
     name = f"neu-jw-{platform}"
     with tempfile.TemporaryDirectory(prefix="neu-jw-dist-") as base:
         base = Path(base)
-        stage = base / name
+        stage = base / "中文 打包测试" / name
         runtime = stage / "runtime"
         runtime.mkdir(parents=True)
+        (stage / "neu-jw.bundle").write_text("NEU-JW portable layout v1\n", encoding="ascii")
         target_dir = Path(json.loads(subprocess.check_output(
             ["cargo", "metadata", "--locked", "--no-deps", "--format-version", "1"],
             cwd=ROOT, text=True
@@ -82,8 +83,15 @@ def package(platform):
                        cwd=base, check=True)
         subprocess.run([program, "--version"], cwd=base, check=True)
         subprocess.run([program, "calendar", "--help"], cwd=base, check=True, stdout=subprocess.DEVNULL)
+        completions = stage / "completions"
+        completions.mkdir()
+        for shell, filename in [("bash","neu-jw.bash"), ("zsh","_neu-jw"), ("fish","neu-jw.fish"), ("powershell","neu-jw.ps1")]:
+            script = subprocess.check_output([program, "completions", shell], cwd=base)
+            if b"calendar" not in script or b"teacher-week" not in script:
+                raise RuntimeError(f"Completion commands missing for {shell}")
+            (completions / filename).write_bytes(script)
         # Exercise the relocated login helper without contacting the campus service.
-        blank_state = base / "empty-state"
+        blank_state = base / "中文 空登录状态"
         blank_state.mkdir()
         env = dict(os.environ, XDG_STATE_HOME=str(blank_state))
         missing = subprocess.run([program, "status"], cwd=base, env=env, capture_output=True)
@@ -103,7 +111,7 @@ def package(platform):
             with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as z:
                 for path in sorted(stage.rglob("*")):
                     if path.is_file():
-                        z.write(path, path.relative_to(base))
+                        z.write(path, path.relative_to(stage.parent))
         else:
             archive = out / f"{name}.tar.gz"
             with tarfile.open(archive, "w:gz") as t:

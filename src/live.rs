@@ -47,7 +47,7 @@ pub struct RequestArgs {
     #[arg(value_enum)]
     query: Query,
     /// A private, owner-only mode-0600 file containing one Cookie header value.
-    #[arg(long, value_name = "PRIVATE_FILE")]
+    #[arg(long, value_name = "PRIVATE_FILE", value_hint=clap::ValueHint::FilePath)]
     session_file: Option<PathBuf>,
     /// PYFADM from plans
     #[arg(long)]
@@ -458,25 +458,11 @@ pub(super) fn success(json: Value) -> Result<Value, Box<dyn Error>> {
 }
 
 fn helper(mode: &str) -> Result<Command, Box<dyn Error>> {
-    let exe = std::env::current_exe()?;
-    let beside = exe.parent().ok_or("无法定位程序目录")?.join("runtime");
-    let bundle_script = beside.join("login.mjs");
-    let (runtime, script) = if bundle_script.is_file() {
-        let name = if cfg!(windows) { "node.exe" } else { "node" };
-        let runtime = beside.join(name);
-        if !runtime.is_file() {
-            return Err("发布包缺少 Node.js 运行时，请重新解压完整发布包".into());
-        }
-        (runtime, bundle_script)
-    } else {
-        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("login.mjs");
-        if !source.is_file() {
-            return Err("未找到登录组件。请保留发布包的 runtime 目录".into());
-        }
-        (PathBuf::from("node"), source)
-    };
+    let (runtime, script) = super::paths::login()?;
     let mut cmd = Command::new(runtime);
-    cmd.arg(script).arg(mode);
+    cmd.arg(script)
+        .arg(mode)
+        .env("XDG_STATE_HOME", super::paths::state_home()?);
     Ok(cmd)
 }
 pub fn auth(mode: &str) -> Result<(), Box<dyn Error>> {

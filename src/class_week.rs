@@ -29,7 +29,7 @@ pub(super) struct Options {
     filters: class_list::Filters,
     #[command(flatten)]
     week: WeekOptions,
-    #[arg(long)]
+    #[arg(long, value_hint=clap::ValueHint::FilePath)]
     session_file: Option<PathBuf>,
 }
 

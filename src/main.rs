@@ -1,3 +1,4 @@
+mod academic_report;
 mod bell_times;
 mod calendar;
 mod calendar_image;
@@ -72,6 +73,11 @@ enum Command {
         after_long_help = "Examples:\n  neu-jw calendar --today --format json\n  neu-jw calendar --term 2026-2027-2 --week 1\n  neu-jw calendar --official --date 2027-01-01\nUse --official --image FILE to run OCR offline. Red weekdays are not confirmed leave."
     )]
     Calendar(calendar::Options),
+    /// Read the signed-in student's academic monitoring report and individual courses.
+    #[command(
+        after_long_help = "Examples:\n  neu-jw academic-report --list-plans\n  neu-jw academic-report --section summary,groups,courses --format json\n  neu-jw academic-report --section courses --term 2026-2027-1 --course COURSE_CODE\nReads the last report calculated by NEU; does not recalculate or change the student account."
+    )]
+    AcademicReport(academic_report::Options),
     /// Read all accessible study plans, including requirements, course groups and courses.
     #[command(
         after_long_help = "Examples:\n  neu-jw study-plans --format json\n  neu-jw study-plans --plan-code CODE --format json\nJSON is always an array. Only plans listed for the signed-in account can be selected."
@@ -679,6 +685,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Command::TeacherWeek(args) => teacher::week(args, io::stdout().lock()),
         Command::RoomWeek(args) => room::week(args, io::stdout().lock()),
         Command::Calendar(args) => calendar::run(args, io::stdout().lock()),
+        Command::AcademicReport(args) => academic_report::run(args, io::stdout().lock()),
         Command::StudyPlans(args) => study_plans::run(args, io::stdout().lock()),
         Command::Exams(args) => exams::run(args, io::stdout().lock()),
         Command::BellTimes(args) => bell_times::run(args, io::stdout().lock()),

@@ -126,7 +126,7 @@ fn checked_code(value: Option<&str>, name: &str) -> Result<String, String> {
     Ok(value.to_owned())
 }
 
-fn checked_term(value: Option<&str>) -> Result<String, String> {
+pub(super) fn checked_term(value: Option<&str>) -> Result<String, String> {
     let s = checked_code(value, "term")?;
     let fields = s.split('-').collect::<Vec<_>>();
     if fields.len() != 3
@@ -727,6 +727,51 @@ pub(super) fn class_read(
         None => saved(&request),
     }
 }
+#[derive(Clone, Copy)]
+pub(super) enum AcademicAction {
+    Profile,
+    Performance,
+    Trend,
+    GraduationYear,
+    Graduation,
+}
+
+impl AcademicAction {
+    pub(super) fn key(self) -> &'static str {
+        match self {
+            Self::Profile => "queryXsjbxx",
+            Self::Performance => "queryXyzhbx",
+            Self::Trend => "cxxsxqxf",
+            Self::GraduationYear => "queryByj",
+            Self::Graduation => "cxbysxxb",
+        }
+    }
+}
+
+pub(super) fn academic_report(
+    action: AcademicAction,
+    params: Vec<(&'static str, String)>,
+    session: Option<&Path>,
+) -> Result<Value, Box<dyn Error>> {
+    use AcademicAction::*;
+    let path = match action {
+        Profile => "/jwapp/sys/byshapp/api/grbg/queryXsjbxx.do",
+        Performance => "/jwapp/sys/byshapp/api/grbg/queryXyzhbx.do",
+        Trend => "/jwapp/sys/byshapp/modules/grbg/cxxsxqxf.do",
+        GraduationYear => "/jwapp/sys/byshapp/api/grbg/queryByj.do",
+        Graduation => "/jwapp/sys/byshapp/modules/grbg/cxbysxxb.do",
+    };
+    let request = Request {
+        path,
+        method: Method::Post,
+        params,
+    };
+    match session {
+        Some(file) => direct(&request, file),
+        None => saved(&request),
+    }
+}
+
 pub(super) fn study_plan_page(
     query: Query,
     code: Option<&str>,

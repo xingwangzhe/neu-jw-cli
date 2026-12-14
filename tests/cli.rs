@@ -736,3 +736,35 @@ fn help_gate_actual_binary_checks_every_listed_subcommand() {
         );
     }
 }
+
+#[test]
+fn academic_report_requires_only_valid_local_query_options() {
+    let out = run(&["academic-report", "--help"]);
+    assert!(out.status.success());
+    let help = String::from_utf8_lossy(&out.stdout);
+    for flag in [
+        "--list-plans",
+        "--section",
+        "--plan-code",
+        "--group",
+        "--course",
+        "--course-code",
+        "--term",
+        "--selection-term",
+        "--planned-term",
+        "--status",
+        "--include-identity",
+        "--format",
+    ] {
+        assert!(help.contains(flag), "{flag}");
+    }
+    for invalid in [
+        vec!["academic-report", "--section", "unrecognized"],
+        vec!["academic-report", "--term", "2026-Q4"],
+        vec!["academic-report", "--list-plans", "--course-code", "TEST"],
+        vec!["academic-report", "--refresh"],
+        vec!["academic-report", "--student-id", "TEST"],
+    ] {
+        assert_eq!(run(&invalid).status.code(), Some(2), "{invalid:?}");
+    }
+}

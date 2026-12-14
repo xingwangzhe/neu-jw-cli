@@ -29,6 +29,24 @@ neu-jw free-rooms --list-values buildings
 
 结果保留教务标出的实际空闲节次和时间。同一教室可能有多个空闲时段。分页按记录而非按房间计数，默认每页 10 条。上课、考试座位数在 JSON 中分别显示，不能用考试座位数代替活动容量。此命令只查排课上的空闲，不预约教室，也不替代活动审批。
 
+## 个人学业监测报告
+
+```bash
+neu-jw academic-report --list-plans
+neu-jw academic-report --plan-code CODE --format json
+neu-jw academic-report --section summary,groups,courses --group 专业方向类
+neu-jw academic-report --section courses --course 编译原理 --format json
+neu-jw academic-report --section courses --course-code COURSE_CODE --term 2025-2026-2
+neu-jw academic-report --section courses,trend --term 2025-2026-2 --selection-term 2025-2026-2
+neu-jw academic-report --section courses --status incomplete
+```
+
+- 默认按网页选择首套方案；用 `--list-plans` 查当前账号可看的方案，再用 `--plan-code` 切换。报告只读，保留教务上次计算时间，不触发手动更新。
+- `--section` 默认全选。可选基本信息（`profile`）、学分汇总（`summary`）、课组树（`groups`）、逐门课程（`courses`）、方向外和方案外成绩（`outside-direction`、`outside-plan`）、附加指标（`extra-indicators`）、课程认定（`recognitions`）、毕业结论（`graduation`）和学期学分趋势（`trend`）。
+- `--group` 按名称或组号筛课组树及其后代课程。课程可按名称、课号、成绩学期、选课学期、计划学期和教务状态筛选。`--term` 同时限制学期学分趋势和课程的**成绩学期**；`--selection-term` 只限制选课学期，`--planned-term` 只限制计划学期。筛选结果不会重新计算教务总学分或判定毕业。
+- 每条课程保留所属课组路径、课名课号、公开显示的成绩、学分、教务状态、计划/选课/成绩学期、课程性质、替代课程和获取方式等返回字段。重修记录按报告原样保留，不按课程号合并。`--status not-passed` 只认教务的未通过状态；用 `selected` 查已选课，`not-taken` 查未修读，`incomplete` 同时查这两类。
+- 默认不输出姓名、学号；确需在基本信息中显示时加 `--include-identity`。输出包含个人成绩，请勿提交到公开仓库。
+
 ## 培养方案
 
 ```bash

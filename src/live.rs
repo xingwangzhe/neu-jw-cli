@@ -728,6 +728,65 @@ pub(super) fn class_read(
     }
 }
 #[derive(Clone, Copy)]
+pub(super) enum MessageAction {
+    Announcements,
+    Manual,
+    SystemAudit,
+    SystemReminder,
+    AnnouncementDetail,
+}
+
+pub(super) fn messages(
+    action: MessageAction,
+    params: Vec<(&'static str, String)>,
+) -> Result<Value, Box<dyn Error>> {
+    let (path, key) = match action {
+        MessageAction::Announcements => ("/jwapp/sys/xxzxapp/modules/gg/qtcxgglb.do", "qtcxgglb"),
+        MessageAction::Manual => ("/jwapp/sys/xxzxapp/modules/rgxx/cxwsddxx.do", "cxwsddxx"),
+        MessageAction::SystemAudit => ("/jwapp/sys/xxzxapp/modules/xtxx/cxshxxlb.do", "cxshxxlb"),
+        MessageAction::SystemReminder => {
+            ("/jwapp/sys/xxzxapp/modules/xtxx/cxtxxxlb.do", "cxtxxxlb")
+        }
+        MessageAction::AnnouncementDetail => ("/jwapp/sys/xxzxapp/api/gggl/detail.do", "detail"),
+    };
+    let request = Request {
+        path,
+        method: Method::Post,
+        params,
+    };
+    let mut response = saved(&request)?;
+    let data = response["datas"][key].take();
+    if data.is_null() {
+        Err(format!("NEU did not return {key}").into())
+    } else {
+        Ok(data)
+    }
+}
+
+pub(super) fn message_attachments(token: &str, download: bool) -> Result<Value, Box<dyn Error>> {
+    let mut child = helper("message-attachments")?
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let data = serde_json::json!({"token":token,"download":download});
+    let write = serde_json::to_writer(
+        child.stdin.take().ok_or("missing attachment query pipe")?,
+        &data,
+    );
+    let output = child.wait_with_output()?;
+    if !output.status.success() {
+        return Err("NEU attachment request failed".into());
+    }
+    write?;
+    let mut v: Value = serde_json::from_slice(&output.stdout)?;
+    let results = v["items"].take();
+    if !results.is_array() {
+        return Err("NEU attachment result is not a list".into());
+    }
+    Ok(results)
+}
+
+#[derive(Clone, Copy)]
 pub(super) enum GradeAction {
     Terms,
     Summary,

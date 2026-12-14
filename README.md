@@ -13,6 +13,7 @@
 | **个人学业监测报告**：学分进度、逐门课程、附加指标和毕业结论 | `academic-report` |
 | **我的考试**：分学期看考试时间、考场、座位和说明 | `exams` |
 | **培养方案**：简介、培养目标、毕业要求、课组和课程 | `study-plans` |
+| **资源消息中心**：公告、人工收件、系统审核和提醒，附件按哈希缓存 | `messages` |
 | **我的成绩 / 认定成绩**：学期查询、总绩点和逐门分项 | `grades`、`grades --recognized` |
 | **个人课表** | `request personal-timetable` |
 | **离线读取和转换**：读取已有 JSON，或生成规范化课表 | `show`、`inspect`、`normalize`、`timetable` |
@@ -37,6 +38,7 @@
 ./neu-jw free-rooms --campus 浑南 --period 5-6
 ./neu-jw teacher-list --name-contains 吴刚
 
+./neu-jw messages --kind system --list-only
 ./neu-jw grades --list-terms
 ./neu-jw grades --term 2023-2024-1 --details
 ./neu-jw exams

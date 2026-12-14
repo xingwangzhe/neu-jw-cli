@@ -76,3 +76,10 @@
 「我的成绩」从 `cjzhcxapp/modules/wdcj/cxwdcjxnxq.do` 取得可用学期与当前学期标志，`api/wdcj/queryPjxfjd.do` 提供教务总平均绩点与本专业排名；成绩表走 `modules/wdcj/cxwdcj.do`。单学期使用 `querySetting` 的 `XNXQDM` 等值条件，无学期限制时提交空数组。成绩表通过 `pageSize`、`pageNumber` 逐页读完，再应用 CLI 筛选。附加指标走 `api/wdcj/myTarget.do`。
 
 详情走同模块的 `api/wdcj/details.do`，只传当前成绩列表中网页允许展开的 `WID`，不调用评教或复查接口。「我的认定成绩」独立查询 `modules/wdcjrd/cxwdcjrd.do`。以上路径相对 `/jwapp/sys/`。
+
+
+### 资源消息中心
+
+`POST /jwapp/sys/xxzxapp/modules/` 下的 `gg/qtcxgglb.do`、`rgxx/cxwsddxx.do`、`xtxx/cxshxxlb.do`、`xtxx/cxtxxxlb.do` 分别返回公告、人工收件、审核消息、提醒消息。公告正文读 `/jwapp/sys/xxzxapp/api/gggl/detail.do`，表单字段是 `wid`，不调用网页附带的 `recordRead.do`。邮件式消息直接使用列表中的正文，不调用会同时标为已读的详情接口。
+
+用公告 `FJ` 字段向 `/jwapp/sys/emapcomponent/file/getUploadedAttachment.do` 查询清单；只接受清单提供的同站正式附件路径；清单 ID 用来定位缓存，下载凭据不出现在输出中。下载不跟随重定向，不发送到外部站点，也不解析附件内容。

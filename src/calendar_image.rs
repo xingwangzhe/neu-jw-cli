@@ -7,7 +7,7 @@ use serde_json::json;
 use std::{
     error::Error,
     io::{Cursor, Read, Write},
-    path::{Path, PathBuf},
+    path::Path,
     time::Duration,
 };
 
@@ -111,25 +111,6 @@ fn image_url(html: &str) -> Result<String, Box<dyn Error>> {
     Ok(format!("{ORIGIN}{asset}"))
 }
 
-fn models_dir() -> Result<PathBuf, Box<dyn Error>> {
-    let exe = std::env::current_exe()?;
-    let root = exe.parent().ok_or("无法定位程序目录")?;
-    let beside = root.join("models");
-    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("models");
-    [
-        Some(beside),
-        (!root.join("runtime").exists()).then_some(source),
-    ]
-    .into_iter()
-    .flatten()
-    .find(|d| {
-        ["det.rten", "rec.rten", "dict.txt"]
-            .iter()
-            .all(|n| d.join(n).is_file())
-    })
-    .ok_or_else(|| "缺少中文 OCR 模型。请解压官方完整发布包，保留 models 目录".into())
-}
-
 fn read_notes(img: &[u8]) -> Result<(String, RgbImage), Box<dyn Error>> {
     let mut reader = image::ImageReader::new(Cursor::new(img)).with_guessed_format()?;
     if !matches!(
@@ -153,7 +134,7 @@ fn read_notes(img: &[u8]) -> Result<(String, RgbImage), Box<dyn Error>> {
         h * 24 / 100,
     )
     .to_image();
-    let dir = models_dir()?;
+    let dir = super::paths::models()?;
     rusto::init();
     let conf = InitializeConfig::ppv6(
         dir.join("det.rten"),
@@ -419,6 +400,9 @@ pub(super) fn run(
 ) -> Result<(), Box<dyn Error>> {
     let (bytes, url) = if let Some(path) = input {
         let mut bytes = Vec::new();
+        if !std::fs::metadata(path)?.is_file() {
+            return Err("校历图片必须是普通文件".into());
+        }
         let f = std::fs::File::open(path)?;
         if !f.metadata()?.is_file() {
             return Err("校历图片必须是普通文件".into());

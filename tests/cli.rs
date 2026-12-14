@@ -423,3 +423,49 @@ fn calendar_modes_are_optional_and_date_selectors_are_exclusive() {
             .success()
     );
 }
+
+#[test]
+fn accepts_unicode_file_paths_with_spaces_from_another_working_directory() {
+    let tmp = tempfile::Builder::new()
+        .prefix("教务 测试 ")
+        .tempdir()
+        .unwrap();
+    let assets = tmp.path().join("课程 数据");
+    std::fs::create_dir(&assets).unwrap();
+    let file = assets.join("班级 周表.json");
+    std::fs::copy(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/demo.json"),
+        &file,
+    )
+    .unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_neu-jw"))
+        .current_dir(tmp.path())
+        .args(["timetable", "--input"])
+        .arg(&file)
+        .args(["--week", "3", "--format", "json"])
+        .output()
+        .unwrap();
+    assert_eq!(json(&output)["days"].as_array().unwrap().len(), 7);
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn completion_is_offline_and_keeps_the_platform_executable_name() {
+    for shell in ["bash", "zsh", "fish", "powershell"] {
+        let output = run(&["completions", shell]);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let script = String::from_utf8(output.stdout).unwrap();
+        assert!(script.contains("calendar"), "{shell}");
+        assert!(script.contains("teacher-week"), "{shell}");
+        if shell == "powershell" {
+            assert!(script.contains("'neu-jw','neu-jw.exe'"));
+        }
+    }
+    let invalid = run(&["completions", "cmd"]);
+    assert_eq!(invalid.status.code(), Some(2));
+    assert!(invalid.stdout.is_empty());
+}

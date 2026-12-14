@@ -8,11 +8,15 @@ use std::{
 
 #[test]
 fn prelogin_required_private_permissions_and_local_logout() {
-    let dir = std::env::temp_dir().join(format!("neu-jw-auth-test-{}", std::process::id()));
+    let temp = tempfile::Builder::new()
+        .prefix("neu-jw 状态 ")
+        .tempdir()
+        .unwrap();
+    let dir = temp.path();
     let run = |args: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_neu-jw"))
             .args(args)
-            .env("XDG_STATE_HOME", &dir)
+            .env("XDG_STATE_HOME", dir)
             .output()
             .unwrap()
     };
@@ -37,5 +41,5 @@ fn prelogin_required_private_permissions_and_local_logout() {
     assert!(run(&["logout"]).status.success());
     assert!(!state.exists());
     fs::remove_dir(private).unwrap();
-    fs::remove_dir(dir).unwrap();
+    temp.close().unwrap();
 }

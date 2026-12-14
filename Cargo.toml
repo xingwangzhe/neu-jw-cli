@@ -8,6 +8,9 @@ description = "Read-only NEU academic data and timetable query CLI"
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["std", "serde"] }
 clap = { version = "4", features = ["derive"] }
+clap_complete = "4.6.12"
+dirs = "5.0.1"
+dunce = "1.0.5"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 rusto-rs = { version = "=0.4.1", default-features = false }
 serde = { version = "1", features = ["derive"] }
@@ -21,3 +24,6 @@ codegen-units = 1
 
 [lints.rust]
 unsafe_code = "forbid"
+
+[dev-dependencies]
+tempfile = "3.27.0"

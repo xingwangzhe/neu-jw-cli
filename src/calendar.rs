@@ -11,7 +11,7 @@ pub(super) struct Options {
     #[arg(long, conflicts_with_all=["term","week","session_file"])]
     official: bool,
     /// 识别已保存的校历图片（须与 --official 一起使用，不联网）
-    #[arg(long, requires = "official", value_name = "FILE")]
+    #[arg(long, requires = "official", value_name = "FILE", value_hint=clap::ValueHint::FilePath)]
     image: Option<PathBuf>,
     /// 学年学期代码，默认教务当前学期
     #[arg(long, value_parser=class_list::code)]
@@ -27,7 +27,7 @@ pub(super) struct Options {
     today: bool,
     #[arg(long, value_enum, default_value = "text")]
     format: Format,
-    #[arg(long)]
+    #[arg(long, value_hint=clap::ValueHint::FilePath)]
     session_file: Option<PathBuf>,
 }
 

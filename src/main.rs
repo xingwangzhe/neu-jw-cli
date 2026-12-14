@@ -4,24 +4,26 @@ mod class_list;
 mod class_week;
 mod home;
 mod live;
+mod paths;
 mod room;
 mod teacher;
 
 use chrono::{Datelike, Days, NaiveDate, Weekday};
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
+use clap_complete::{Generator, Shell};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeSet,
     fs::File,
     io::{self, Read, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::ExitCode,
 };
 
 const INPUT_LIMIT: u64 = 32 * 1024 * 1024;
 
 #[derive(Parser)]
-#[command(about, version)]
+#[command(name = "neu-jw", about, version)]
 struct Args {
     #[command(subcommand)]
     command: Command,
@@ -29,6 +31,11 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Command {
+    /// 生成 Shell 自动补全脚本（输出到标准输出）
+    Completions {
+        #[arg(value_enum)]
+        shell: Shell,
+    },
     /// 打开专用窗口，手动登录学校后保存教务登录态
     Login,
     /// 使用培养方案列表验证本地登录态
@@ -55,7 +62,7 @@ enum Command {
     Show {
         #[arg(value_enum)]
         query: live::Query,
-        #[arg(long, default_value = "-")]
+        #[arg(long, default_value = "-", value_hint=clap::ValueHint::FilePath)]
         input: PathBuf,
     },
     /// Print verified official browser entry points without making any requests.
@@ -69,14 +76,14 @@ enum Command {
     Inspect {
         #[arg(value_enum)]
         kind: home::Dataset,
-        #[arg(long, value_name = "FILE", default_value = "-")]
+        #[arg(long, value_name = "FILE", default_value = "-", value_hint=clap::ValueHint::FilePath)]
         input: PathBuf,
         #[arg(long, value_enum, default_value = "text")]
         format: Format,
     },
     /// Convert an explicitly supplied NEU personal timetable API export to local schema v1.
     Normalize {
-        #[arg(long, value_name = "FILE", default_value = "-")]
+        #[arg(long, value_name = "FILE", default_value = "-", value_hint=clap::ValueHint::FilePath)]
         input: PathBuf,
         #[arg(long, value_name = "ID")]
         term: String,
@@ -85,7 +92,7 @@ enum Command {
     },
     /// Query a local, structured timetable. Use '-' to read stdin.
     Timetable {
-        #[arg(long, value_name = "FILE", default_value = "-")]
+        #[arg(long, value_name = "FILE", default_value = "-", value_hint=clap::ValueHint::FilePath)]
         input: PathBuf,
         #[arg(long, value_name = "YYYY-MM-DD", conflicts_with = "week")]
         date: Option<NaiveDate>,
@@ -170,7 +177,7 @@ struct Lesson<'a> {
     end_period: u8,
 }
 
-fn read_bytes(path: &PathBuf) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+fn read_bytes(path: &Path) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let reader: Box<dyn Read> = if path.as_os_str() == "-" {
         Box::new(io::stdin().lock())
     } else {
@@ -184,7 +191,7 @@ fn read_bytes(path: &PathBuf) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     Ok(buf)
 }
 
-fn read_input(path: &PathBuf) -> Result<Timetable, Box<dyn std::error::Error>> {
+fn read_input(path: &Path) -> Result<Timetable, Box<dyn std::error::Error>> {
     let table = serde_json::from_slice(&read_bytes(path)?).map_err(|e| {
         format!(
             "expected normalized NEU timetable JSON (schema_version=1), line {}, column {}; native API responses must be converted first",
@@ -577,6 +584,23 @@ fn write_output(
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     match Args::parse().command {
+        Command::Completions { shell } => {
+            let mut cmd = Args::command().bin_name("neu-jw");
+            cmd.build();
+            if shell == Shell::PowerShell {
+                let mut script = Vec::new();
+                shell.try_generate(&cmd, &mut script)?;
+                let script = String::from_utf8(script)?.replacen(
+                    "-CommandName 'neu-jw'",
+                    "-CommandName 'neu-jw','neu-jw.exe'",
+                    1,
+                );
+                io::stdout().lock().write_all(script.as_bytes())?;
+            } else {
+                shell.try_generate(&cmd, &mut io::stdout().lock())?;
+            }
+            Ok(())
+        }
         Command::Login => live::auth("login"),
         Command::Status => live::auth("status"),
         Command::Logout => live::auth("logout"),
@@ -661,6 +685,9 @@ fn main() -> ExitCode {
     if let Err(e) = run() {
         if e.downcast_ref::<io::Error>()
             .is_some_and(|e| e.kind() == io::ErrorKind::BrokenPipe)
+            || e.downcast_ref::<serde_json::Error>()
+                .and_then(serde_json::Error::io_error_kind)
+                == Some(io::ErrorKind::BrokenPipe)
         {
             return ExitCode::SUCCESS;
         }

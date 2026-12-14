@@ -13,7 +13,7 @@
 
 ## 下载安装
 
-GitHub Actions 的「Portable CLI binaries」构建六种归档：Linux 和 Windows 的 x64、ARM64，及 macOS Intel、Apple Silicon。下载对应归档，保留同目录的 `models/` 和 `runtime/`，解压即可运行。归档包含中文 OCR 模型、Node.js 和 Playwright；不要求安装 Rust、Node.js、FFmpeg 或 Tesseract。
+GitHub Actions 的「Portable CLI binaries」构建六种归档：Linux 和 Windows 的 x64、ARM64，及 macOS Intel、Apple Silicon。下载对应归档，保留解压目录中的 `models/`、`runtime/` 和 `neu-jw.bundle`。可以把整个目录放进包含中文或空格的路径；CLI 按自身位置找资源，不从当前工作目录找。归档包含中文 OCR 模型、Node.js 和 Playwright；不要求安装 Rust、Node.js、FFmpeg 或 Tesseract。
 
 ```bash
 ./neu-jw calendar --official
@@ -22,6 +22,12 @@ GitHub Actions 的「Portable CLI binaries」构建六种归档：Linux 和 Wind
 ```
 
 Windows PowerShell 用 `.\neu-jw.exe`。仅 `login` 或重新登录需要已安装的 Google Chrome 和图形桌面；官网图片模式不需要登录或浏览器。Linux 发行包以 Ubuntu 24.04 为构建环境。
+
+### 命令行补全
+
+发布包的 `completions/` 已包含 Bash、Zsh、Fish 和 PowerShell 脚本，也可用 `neu-jw completions <shell>` 单独生成。生成只写标准输出，不修改 Shell 配置。PowerShell 脚本同时支持 `neu-jw` 和 `neu-jw.exe`。
+
+把带空格的输入文件路径作为一个参数传入，例如 PowerShell 下的 `.\neu-jw.exe timetable --input "C:\教务 数据\周表.json" --week 3 --format json`。错误写到标准错误；参数错误返回 2，查询或文件处理错误返回 1。
 
 从源码开发（Python 3.11+ 用于下载校验模型、组装发行包）：
 
@@ -37,7 +43,7 @@ cargo build --release --locked
 
 1. 在 login 创建的独立窗口中手动登录学校，等待终端返回。普通 Chrome 标签页的现有登录态不会自动传入。CLI 不接收密码，不需要扩展或调试端口。
 2. 登录时先检查门户，再用独立 HTTPS 客户端验证培养方案列表。通过后仅保留教务主机的会话，关闭专用窗口。status 也会查询该列表，不打印内容。若账号没有该模块权限，验证可能失败。
-3. 默认查询复用本地状态，过期后重新运行 login。Linux/macOS 默认使用 `~/.local/state/neu-jw/login.json`（目录 0700、文件 0600）；Windows 默认使用 `%LOCALAPPDATA%\neu-jw\login.dpapi`，通过系统 DPAPI 按用户加密。三者都可用 `XDG_STATE_HOME` 指定目录。不要分享登录状态；`logout` 只移除本地状态。
+3. 默认查询复用本地状态，过期后重新运行 login。Linux 默认使用 `~/.local/state/neu-jw/login.json`，macOS 默认使用 `~/Library/Application Support/neu-jw/login.json`（已有的旧目录会继续使用）。两者的目录权限为 0700、文件为 0600。Windows 默认使用 `%LOCALAPPDATA%\neu-jw\login.dpapi`，通过系统 DPAPI 按用户加密。三者都可用绝对路径 `XDG_STATE_HOME` 指定状态根目录。不要分享登录状态；`logout` 只移除本地状态。
 4. Linux 上的显式 `--session-file` 仍接受用户指定的私有文件，格式见下文。离线查询不依赖登录。
 
 ```bash
